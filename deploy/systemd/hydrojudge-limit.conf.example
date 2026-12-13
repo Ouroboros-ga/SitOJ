@@ -1,0 +1,32 @@
+# SitOJ 单机部署下判题服务的 systemd 资源硬限额模板
+#
+# 用途：在 Web、MongoDB 与判题端同机部署时，限制判题沙箱（hydrojudge / go-judge）
+#       的 CPU、内存与进程数上限，防止死循环、高并发或异常提交拖垮主站和数据库。
+#
+# 使用方法：
+#   1. 先在服务器上执行 `systemctl list-units --type=service` 确认实际的判题服务名。
+#   2. 创建 drop-in 目录与配置文件（以实际服务名为准）：
+#        sudo mkdir -p /etc/systemd/system/<实际判题服务名>.service.d
+#        sudo cp deploy/systemd/hydrojudge-limit.conf.example /etc/systemd/system/<实际判题服务名>.service.d/limit.conf
+#   3. 重新加载并重启服务使配额生效：
+#        sudo systemctl daemon-reload
+#        sudo systemctl restart <实际判题服务名>
+#   4. 可用 `systemctl show <实际判题服务名> | grep -E 'CPUQuota|Memory|TasksMax'` 核验。
+#
+# 以下默认参数基于 4C 8G 主机保守设置（为系统、MongoDB、Nginx 与 Hydro Web 预留一半资源）。
+# 若实际主机为 8C 16G，可按需适当放宽（例如 CPUQuota=400%、MemoryHigh=5G、MemoryMax=6G）。
+
+[Service]
+# CPU 配额：200% 表示最多占满 2 个逻辑核（4 核主机保留至少 2 核给主站与数据库）
+CPUQuota=200%
+
+# 内存软/硬上限：需要系统内核已启用 cgroup v2
+# MemoryHigh 触发内核积极回收，MemoryMax 达到后仅对判题服务内进程触发 OOM，保护宿主机与 MongoDB
+MemoryHigh=2560M
+MemoryMax=3G
+
+# 限制判题服务及其沙箱子进程总量，防止异常 Fork 耗尽系统 PID
+TasksMax=256
+
+# 降低判题进程调度优先级（取值 -20~19，越大优先级越低），保障 Web 页面与数据库响应
+Nice=5
