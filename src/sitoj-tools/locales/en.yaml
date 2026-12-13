@@ -1,0 +1,5 @@
+SitOJ Tools: SitOJ Tools
+sitoj_roster_sync: Roster Sync
+sitoj_grade_export: Grade Export
+sitoj_roster_sync_desc: Drag and drop UTF-8 CSV to preview and sync new accounts, domain membership, and contest display names.
+sitoj_grade_export_desc: Select homework and contests in this domain to export weighted summary grades as Excel-friendly CSV.

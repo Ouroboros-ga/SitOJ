@@ -1,0 +1,5 @@
+SitOJ Tools: 教务工具
+sitoj_roster_sync: 花名册同步
+sitoj_grade_export: 课程总成绩汇总
+sitoj_roster_sync_desc: 拖拽上传 UTF-8 CSV，预览后一键同步新生建号、老生加域与比赛域座位显示名。
+sitoj_grade_export_desc: 勾选当前域内作业与比赛，按权重与用户组汇总导出 Excel 兼容成绩单。

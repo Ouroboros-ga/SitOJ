@@ -1,0 +1,187 @@
+{% extends "domain_base.html" %}
+{% block domain_content %}
+<div class="section">
+  <div class="section__header">
+    <h1 class="section__title">{{ domain.name }}：{{ _('sitoj_roster_sync') }}</h1>
+  </div>
+  <div class="section__body">
+    <p class="typo">{{ _('sitoj_roster_sync_desc') }}</p>
+    <ul>
+      <li>支持列（可带中英文表头或按顺序省略表头）：<code>studentId,name,group,displayName,password</code>（后三列可选）。</li>
+      <li>新建账号需要系统管理员权限（<code>PRIV_EDIT_SYSTEM</code>）；已有账号加入当前域、分配用户组或修改域内显示名仅需域管理权限。</li>
+      <li>示例（课程花名册）：<code>20260001,张三,class1,,</code></li>
+      <li>示例（ICPC 比赛域队长座位表）：<code>20260001,张三,team,A12-图灵打字机,</code></li>
+    </ul>
+
+    {% if errorMessage %}
+    <div style="margin: 12px 0; padding: 10px 14px; border-left: 4px solid #d9534f; background: #fdf2f2; color: #a94442;">
+      {{ errorMessage }}
+    </div>
+    {% endif %}
+
+    {% if result %}
+    <div style="margin: 12px 0; padding: 12px 16px; border-left: 4px solid #2e7d32; background: #f1f8e9; color: #1b5e20;">
+      <strong>同步完成：</strong>
+      新建账号 <strong>{{ result.created }}</strong> 人，
+      已有账号加域/更新 <strong>{{ result.syncedExisting }}</strong> 人
+      {% if result.updatedGroups.length %}
+      ，更新用户组：<code>{{ result.updatedGroups.join(', ') }}</code>
+      {% endif %}。
+      {% if result.createdCredentials.length %}
+      <div style="margin-top: 8px;">
+        <button type="button" id="sitoj-download-creds" class="rounded primary button">下载新建账号初始密码 CSV</button>
+      </div>
+      <textarea id="sitoj-creds-csv" style="display: none;">{{ result.createdCredentialsCsv }}</textarea>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div id="sitoj-dropzone" style="border: 2px dashed #90a4ae; border-radius: 6px; padding: 18px; text-align: center; margin: 14px 0; cursor: pointer; background: #fafbfc;">
+      <div><strong>拖拽 UTF-8 CSV 文件到此区域</strong>，或点击选择本地文件</div>
+      <div style="margin-top: 6px; font-size: 12px; color: #607d8b;" id="sitoj-file-hint">支持 .csv / .txt（也可直接在下方文本框粘贴 CSV 或 Excel 制表符内容）</div>
+      <input type="file" id="sitoj-csv-file" accept=".csv,.txt,text/csv,text/plain" style="display: none;">
+    </div>
+
+    <form method="post">
+      <div class="row">
+        <div class="columns">
+          <label>花名册内容（CSV / 制表符文本）
+            <textarea name="csv" id="sitoj-csv-input" rows="10" class="textbox" spellcheck="false" placeholder="studentId,name,group,displayName,password&#10;20260001,张三,class1,,">{{ csv }}</textarea>
+          </label>
+        </div>
+      </div>
+      <div class="row" style="margin-top: 10px;">
+        <div class="medium-6 columns">
+          <label>统一默认初始密码（可选，仅对本次新建且未单独指定密码的账号生效，留空则随机生成 10 位密码）
+            <input type="text" name="defaultPassword" value="{{ defaultPassword }}" class="textbox" placeholder="至少 6 位，留空自动随机生成">
+          </label>
+        </div>
+      </div>
+      <div style="margin-top: 14px; display: flex; gap: 10px; align-items: center;">
+        <button type="submit" name="action" value="preview" class="rounded primary button">预览（Dry-run）</button>
+        {% if plan and plan.canExecute %}
+        <button type="submit" name="action" value="execute" class="rounded button" style="background: #2e7d32; color: #fff;">确认执行同步</button>
+        {% endif %}
+        {% if not canCreateSystemUser %}
+        <span style="font-size: 12px; color: #78909c;">当前身份仅具域管理权限，仅支持同步已有账号；新账号需系统管理员创建。</span>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if plan %}
+<div class="section">
+  <div class="section__header">
+    <h2 class="section__title">预览结果（总计 {{ plan.summary.total }} 行：新建 {{ plan.summary.toCreate }} / 已有加域 {{ plan.summary.toSyncExisting }} / 权限拦截 {{ plan.summary.blockedPermission }} / 错误 {{ plan.summary.errors }}）</h2>
+  </div>
+  <div class="section__body no-padding">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>行号</th>
+          <th>学号</th>
+          <th>姓名</th>
+          <th>用户组</th>
+          <th>目标域内显示名</th>
+          <th>动作</th>
+          <th>说明</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in plan.items %}
+        <tr>
+          <td>{{ item.line }}</td>
+          <td><code>{{ item.studentId }}</code></td>
+          <td>{{ item.name }}</td>
+          <td>{{ item.group }}</td>
+          <td>{{ item.targetDisplayName }}</td>
+          <td>
+            {% if item.action == 'create_and_sync' %}
+              <span style="color: #1565c0; font-weight: 600;">新建账号并加域</span>
+            {% elif item.action == 'sync_existing' %}
+              <span style="color: #2e7d32; font-weight: 600;">已有账号加域</span>
+            {% elif item.action == 'blocked_permission' %}
+              <span style="color: #ef6c00; font-weight: 600;">权限不足</span>
+            {% else %}
+              <span style="color: #c62828; font-weight: 600;">错误</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if item.reason %}
+              {{ item.reason }}
+            {% elif item.action == 'sync_existing' %}
+              匹配用户：{{ item.existingUname }}{% if item.backfillStudentId %}（将自动补写学号）{% endif %}
+            {% else %}
+              将创建用户名 {{ item.studentId }}（{{ item.email }}）
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<script>
+(function () {
+  var dropzone = document.getElementById('sitoj-dropzone');
+  var fileInput = document.getElementById('sitoj-csv-file');
+  var textarea = document.getElementById('sitoj-csv-input');
+  var hint = document.getElementById('sitoj-file-hint');
+
+  function loadFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function (ev) {
+      textarea.value = typeof ev.target.result === 'string' ? ev.target.result : '';
+      if (hint) hint.textContent = '已加载文件：' + file.name + '（请点击“预览（Dry-run）”检查数据）';
+    };
+    reader.readAsText(file, 'UTF-8');
+  }
+
+  if (dropzone && fileInput) {
+    dropzone.addEventListener('click', function () { fileInput.click(); });
+    dropzone.addEventListener('dragover', function (ev) {
+      ev.preventDefault();
+      dropzone.style.borderColor = '#1976d2';
+      dropzone.style.background = '#e3f2fd';
+    });
+    dropzone.addEventListener('dragleave', function () {
+      dropzone.style.borderColor = '#90a4ae';
+      dropzone.style.background = '#fafbfc';
+    });
+    dropzone.addEventListener('drop', function (ev) {
+      ev.preventDefault();
+      dropzone.style.borderColor = '#90a4ae';
+      dropzone.style.background = '#fafbfc';
+      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
+        loadFile(ev.dataTransfer.files[0]);
+      }
+    });
+    fileInput.addEventListener('change', function () {
+      if (fileInput.files && fileInput.files.length > 0) {
+        loadFile(fileInput.files[0]);
+      }
+    });
+  }
+
+  var downloadBtn = document.getElementById('sitoj-download-creds');
+  var credsArea = document.getElementById('sitoj-creds-csv');
+  if (downloadBtn && credsArea) {
+    downloadBtn.addEventListener('click', function () {
+      var blob = new Blob([credsArea.value], { type: 'text/csv;charset=utf-8;' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'sitoj-created-accounts.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+  }
+})();
+</script>
+{% endblock %}

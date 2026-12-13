@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { aggregateCourseGrades, extractContestScore } from '../../src/sitoj-tools/lib/grade';
+
+test('extractContestScore handles homework, acm, oi/ioi, and missing status', () => {
+    assert.equal(extractContestScore('homework', undefined), 0);
+    assert.equal(extractContestScore('homework', { uid: 1, score: 100, penaltyScore: 85 }), 85);
+    assert.equal(extractContestScore('homework', { uid: 1, score: 90 }), 90);
+    assert.equal(extractContestScore('acm', { uid: 1, accept: 4, score: 400 }), 4);
+    assert.equal(extractContestScore('oi', { uid: 1, score: 260, accept: 2 }), 260);
+});
+
+test('aggregateCourseGrades filters by group, applies weights without float drift, and sorts by studentId', () => {
+    const result = aggregateCourseGrades({
+        users: [
+            { uid: 1, uname: '20260002', studentId: '20260002', displayName: '李四', groups: ['class1'] },
+            { uid: 2, uname: '20260001', studentId: '20260001', displayName: '张三', groups: ['class1', 'acm'] },
+            { uid: 3, uname: 'audit01', studentId: '', displayName: '旁听生', groups: ['class2'] },
+        ],
+        selected: [
+            {
+                contest: { id: 'hw1', title: '第一次作业', rule: 'homework' },
+                weight: 0.1,
+                statuses: [
+                    { uid: 1, score: 100, penaltyScore: 80 },
+                    { uid: 2, score: 100, penaltyScore: 95 },
+                ],
+            },
+            {
+                contest: { id: 'c1', title: '期中测试', rule: 'oi' },
+                weight: 0.2,
+                statuses: [
+                    { uid: 2, score: 200 },
+                ],
+            },
+        ],
+        filterGroup: 'class1',
+    });
+
+    assert.equal(result.totalUsers, 2);
+    assert.deepEqual(result.headers, [
+        '学号',
+        '用户名',
+        '姓名/显示名',
+        '用户组',
+        '第一次作业 (×0.1)',
+        '期中测试 (×0.2)',
+        '加权总分',
+    ]);
+
+    // 按学号升序：20260001 排在 20260002 之前；20260001 = 95*0.1 + 200*0.2 = 49.5
+    assert.deepEqual(result.rows[0], ['20260001', '20260001', '张三', 'class1; acm', 95, 200, 49.5]);
+    assert.deepEqual(result.rows[1], ['20260002', '20260002', '李四', 'class1', 80, 0, 8]);
+    assert.equal(result.csvContent.startsWith('\uFEFF'), true);
+});
+
+test('aggregateCourseGrades rejects empty contest selection or negative weight', () => {
+    assert.throws(
+        () => aggregateCourseGrades({ users: [], selected: [] }),
+        /至少选择一场/,
+    );
+    assert.throws(
+        () => aggregateCourseGrades({
+            users: [],
+            selected: [{ contest: { id: '1', title: 'Test', rule: 'oi' }, weight: -1, statuses: [] }],
+        }),
+        /非负数字/,
+    );
+});
