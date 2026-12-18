@@ -515,6 +515,37 @@ div.mk-cute-theme blockquote:after {
 }
 
 /* --------------------------------------------------------------------------
+ * 首页校训寄语卡片（替代默认外部随机一言）
+ * -------------------------------------------------------------------------- */
+.sitoj-motto__title {
+  color: var(--sitoj-primary);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+
+.sitoj-motto__desc {
+  margin: 0 0 0.65rem;
+  padding: 0;
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.sitoj-motto__meta {
+  margin: 0;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--sitoj-primary-border);
+  font-size: 0.75rem;
+  color: #6b7280;
+}
+
+.theme--dark .sitoj-motto__meta {
+  color: #a1a1aa;
+}
+
+/* --------------------------------------------------------------------------
  * Windows 强制高对比度模式（Forced Colors Mode）无障碍兼容
  * -------------------------------------------------------------------------- */
 @media (forced-colors: active) {

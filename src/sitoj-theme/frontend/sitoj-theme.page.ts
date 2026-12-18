@@ -3,9 +3,21 @@ import './sitoj-theme.css';
 const SITOJ_THEME_COLOR = '#3A4998';
 const SITOJ_BRAND_TEXT = 'SitOJ';
 const SITOJ_LOGO_ALT = '绍兴理工学院校徽 - SitOJ';
+const SITOJ_ASSET_VERSION = '20261218';
+const SITOJ_LOGO_URL = `/sitoj-logo.png?v=${SITOJ_ASSET_VERSION}`;
+
+function bustIconCache(): void {
+    const iconLinks = document.querySelectorAll<HTMLLinkElement>('link[rel*="icon"]');
+    iconLinks.forEach((link) => {
+        const href = link.getAttribute('href');
+        if (!href || !href.startsWith('/') || href.includes('v=')) return;
+        const sep = href.includes('?') ? '&' : '?';
+        link.setAttribute('href', `${href}${sep}v=${SITOJ_ASSET_VERSION}`);
+    });
+}
 
 /**
- * 同步浏览器主题色 meta 标签，并在顶栏校徽右侧挂载简洁的 SitOJ 品牌标识。
+ * 同步浏览器主题色与图标版本、替换顶栏校徽并在右侧挂载简洁的 SitOJ 品牌标识。
  */
 export function initSitOjBranding(): void {
     if (typeof document === 'undefined') return;
@@ -15,9 +27,15 @@ export function initSitOjBranding(): void {
         themeMeta.setAttribute('content', SITOJ_THEME_COLOR);
     }
 
+    bustIconCache();
+
     const logoImg = document.querySelector<HTMLImageElement>('.nav__list--main .nav__logo');
     if (!logoImg) return;
 
+    const currentSrc = logoImg.getAttribute('src') || '';
+    if (!currentSrc || currentSrc.includes('nav-logo-small_dark.png')) {
+        logoImg.setAttribute('src', SITOJ_LOGO_URL);
+    }
     if (!logoImg.getAttribute('alt')) {
         logoImg.setAttribute('alt', SITOJ_LOGO_ALT);
     }

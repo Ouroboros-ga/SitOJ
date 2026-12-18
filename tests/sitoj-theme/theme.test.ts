@@ -88,4 +88,14 @@ test('sitoj-theme frontend entry imports stylesheet and updates theme-color', ()
     const entry = readFileSync(entryPath, 'utf-8');
     assert.ok(entry.includes("import './sitoj-theme.css';"), '入口必须导入 ./sitoj-theme.css');
     assert.ok(entry.includes('#3A4998'), '入口必须同步设置 #3A4998 theme-color');
+    assert.ok(entry.includes('sitoj-logo.png?v='), '入口必须包含带版本号的校徽 URL 破除缓存');
+    assert.ok(entry.includes('link[rel*="icon"]'), '入口必须刷新 favicon 缓存');
+});
+
+test('sitoj-theme homepage motto template replaces external hitokoto cleanly', () => {
+    const tplPath = resolve(themeDir, 'templates/partials/homepage/hitokoto.html');
+    assert.ok(existsSync(tplPath), '缺少 templates/partials/homepage/hitokoto.html');
+    const tpl = readFileSync(tplPath, 'utf-8');
+    assert.ok(tpl.includes('进德修业'), '校训模板必须包含「进德修业」');
+    assert.ok(!tpl.includes('name="hitokoto"'), '校训模板不得保留 name="hitokoto" 以免被外部随机一言脚本覆写');
 });
