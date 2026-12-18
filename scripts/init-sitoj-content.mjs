@@ -70,7 +70,7 @@ async function main() {
         const systemColl = db.collection('system');
         const domainColl = db.collection('domain');
 
-        const systemUpdates: Array<[string, unknown]> = [
+        const systemUpdates = [
             ['ui-default.nav_logo_dark', LOGO_URL],
             ['server.name', 'SitOJ'],
             ['ui-default.about', OFFICIAL_ABOUT],
