@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(testDir, '../..');
+const themeDir = resolve(repoRoot, 'src/sitoj-theme');
+const publicDir = resolve(themeDir, 'public');
+
+function readPngDimensions(filePath: string): { width: number; height: number } {
+    const buf = readFileSync(filePath);
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    assert.ok(buf.length >= 24, `${filePath} 长度不足以包含 PNG IHDR`);
+    assert.ok(buf.subarray(0, 8).equals(pngMagic), `${filePath} 不是有效 PNG 文件`);
+    assert.equal(buf.subarray(12, 16).toString('ascii'), 'IHDR', `${filePath} 缺少 IHDR 块`);
+    return {
+        width: buf.readUInt32BE(16),
+        height: buf.readUInt32BE(20),
+    };
+}
+
+test('sitoj-theme public emblem and favicon PNG assets have exact dimensions', () => {
+    const expectedPngs: Array<[string, number, number]> = [
+        ['sitoj-logo.png', 512, 512],
+        ['components/navigation/nav-logo-small_dark.png', 128, 128],
+        ['android-chrome-192x192.png', 192, 192],
+        ['apple-touch-icon-180x180.png', 180, 180],
+        ['favicon-96x96.png', 96, 96],
+        ['favicon-32x32.png', 32, 32],
+        ['favicon-16x16.png', 16, 16],
+    ];
+
+    for (const [relPath, expectedW, expectedH] of expectedPngs) {
+        const fullPath = resolve(publicDir, relPath);
+        assert.ok(existsSync(fullPath), `缺少静态资源 ${relPath}`);
+        const { width, height } = readPngDimensions(fullPath);
+        assert.equal(width, expectedW, `${relPath} 宽度应为 ${expectedW}`);
+        assert.equal(height, expectedH, `${relPath} 高度应为 ${expectedH}`);
+    }
+});
+
+test('sitoj-theme favicon.ico is a valid multi-size ICO containing 16x16 and 32x32 icons', () => {
+    const icoPath = resolve(publicDir, 'favicon.ico');
+    assert.ok(existsSync(icoPath), '缺少 favicon.ico');
+    const buf = readFileSync(icoPath);
+    assert.ok(buf.length >= 38, 'favicon.ico 长度不足');
+    assert.equal(buf.readUInt16LE(0), 0, 'ICO reserved 必须为 0');
+    assert.equal(buf.readUInt16LE(2), 1, 'ICO type 必须为 1');
+    const count = buf.readUInt16LE(4);
+    assert.equal(count, 2, 'favicon.ico 应包含 16x16 和 32x32 两张图像');
+
+    const sizes = new Set<number>();
+    for (let i = 0; i < count; i++) {
+        const base = 6 + i * 16;
+        sizes.add(buf.readUInt8(base));
+    }
+    assert.deepEqual(Array.from(sizes).sort((a, b) => a - b), [16, 32]);
+});
+
+test('sitoj-theme CSS overrides default light-blue palette with school emblem blue and accessibility rules', () => {
+    const cssPath = resolve(themeDir, 'frontend/sitoj-theme.css');
+    const css = readFileSync(cssPath, 'utf-8');
+
+    const requiredSnippets = [
+        '#3A4998',
+        '#8FA0F2',
+        '#4E60B8',
+        'accent-color:',
+        '@media (forced-colors: active)',
+        '.nav__logo',
+        '.button:not(.codicon).primary',
+        '.typo a',
+        '#nprogress .bar',
+        '--mantine-primary-color-filled',
+    ];
+    for (const snippet of requiredSnippets) {
+        assert.ok(css.includes(snippet), `sitoj-theme.css 缺少预期规则或色值: ${snippet}`);
+    }
+
+    assert.ok(!css.toLowerCase().includes('#5f9fd6'), '样式代码中不得遗留默认淡蓝 #5f9fd6');
+    assert.ok(!css.includes('forced-color-adjust: none'), '不得使用 forced-color-adjust: none');
+});
+
+test('sitoj-theme frontend entry imports stylesheet and updates theme-color', () => {
+    const entryPath = resolve(themeDir, 'frontend/sitoj-theme.page.ts');
+    const entry = readFileSync(entryPath, 'utf-8');
+    assert.ok(entry.includes("import './sitoj-theme.css';"), '入口必须导入 ./sitoj-theme.css');
+    assert.ok(entry.includes('#3A4998'), '入口必须同步设置 #3A4998 theme-color');
+});

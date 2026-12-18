@@ -1,0 +1,10 @@
+{
+  "name": "sitoj-theme",
+  "version": "0.1.0",
+  "description": "SitOJ (Shaoxing Institute of Technology) HydroOJ branding and theme plugin",
+  "main": "index.ts",
+  "license": "UNLICENSED",
+  "peerDependencies": {
+    "hydrooj": ">=5.0.0"
+  }
+}

@@ -1,0 +1,557 @@
+/* ==========================================================================
+ * SitOJ 主题样式插件（绍兴理工学院校徽蓝 #3A4998）
+ * 全面覆盖 @hydrooj/ui-default 默认亮淡蓝色系，并进行克制的上线级外观、
+ * 暗色模式对比度与高对比度无障碍适配。
+ * ========================================================================== */
+
+:root {
+  --sitoj-primary: #3A4998;
+  --sitoj-primary-hover: #2E3B7E;
+  --sitoj-primary-light: #4B5CB0;
+  --sitoj-primary-active: #232E66;
+  --sitoj-primary-fill: #3A4998;
+  --sitoj-primary-fill-hover: #2E3B7E;
+  --sitoj-primary-soft: #EEF1FA;
+  --sitoj-primary-subtle: #DCE2F5;
+  --sitoj-primary-border: rgba(58, 73, 152, 0.14);
+  --sitoj-focus-ring: rgba(58, 73, 152, 0.25);
+  --sitoj-canvas-bg: #F5F7FB;
+  --sitoj-card-border: rgba(58, 73, 152, 0.08);
+  --sitoj-card-shadow: 0 2px 10px rgba(24, 34, 72, 0.05);
+
+  /* 同步 Mantine 与 Element 主题变量 */
+  --mantine-primary-color-filled: #3A4998;
+  --mantine-primary-color-filled-hover: #2E3B7E;
+  --mantine-primary-color-light: rgba(58, 73, 152, 0.12);
+  --mantine-primary-color-light-hover: rgba(58, 73, 152, 0.18);
+  --mantine-primary-color-light-color: #3A4998;
+  --mantine-color-anchor: #3A4998;
+
+  --el-color-primary: #3A4998;
+  --el-color-primary-rgb: 58, 73, 152;
+  --el-color-primary-light-3: #6C78B4;
+  --el-color-primary-light-5: #9CA5CE;
+  --el-color-primary-light-7: #C5CAE3;
+  --el-color-primary-light-8: #D9DCF0;
+  --el-color-primary-light-9: #EEF1FA;
+  --el-color-primary-dark-2: #2E3B7E;
+}
+
+.theme--dark,
+:root[data-mantine-color-scheme="dark"],
+html.dark {
+  --sitoj-primary: #8FA0F2;
+  --sitoj-primary-hover: #A9B7F7;
+  --sitoj-primary-light: #7688E8;
+  --sitoj-primary-active: #6274DC;
+  --sitoj-primary-fill: #4E60B8;
+  --sitoj-primary-fill-hover: #5F71C9;
+  --sitoj-primary-soft: rgba(143, 160, 242, 0.14);
+  --sitoj-primary-subtle: rgba(143, 160, 242, 0.22);
+  --sitoj-primary-border: rgba(143, 160, 242, 0.24);
+  --sitoj-focus-ring: rgba(143, 160, 242, 0.35);
+  --sitoj-canvas-bg: #121212;
+  --sitoj-card-border: rgba(255, 255, 255, 0.08);
+  --sitoj-card-shadow: none;
+
+  --mantine-primary-color-filled: #4E60B8;
+  --mantine-primary-color-filled-hover: #5F71C9;
+  --mantine-primary-color-light: rgba(143, 160, 242, 0.16);
+  --mantine-primary-color-light-hover: rgba(143, 160, 242, 0.24);
+  --mantine-primary-color-light-color: #8FA0F2;
+  --mantine-color-anchor: #8FA0F2;
+
+  --el-color-primary: #8FA0F2;
+  --el-color-primary-rgb: 143, 160, 242;
+  --el-color-primary-light-3: #6C7BD0;
+  --el-color-primary-light-5: #4E60B8;
+  --el-color-primary-light-7: #334082;
+  --el-color-primary-light-8: #252E5E;
+  --el-color-primary-light-9: #1A2042;
+  --el-color-primary-dark-2: #A9B7F7;
+}
+
+/* --------------------------------------------------------------------------
+ * 全局画布、原生表单控件与内容卡片质感
+ * -------------------------------------------------------------------------- */
+body {
+  accent-color: var(--sitoj-primary);
+}
+
+#panel {
+  background-color: var(--sitoj-canvas-bg);
+}
+
+.section {
+  border-radius: 8px;
+  border: 1px solid var(--sitoj-card-border);
+  box-shadow: var(--sitoj-card-shadow);
+}
+
+@media only screen and (max-width: 600px) {
+  .section {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    box-shadow: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * 顶部导航栏、校徽 Logo 与品牌 Lockup
+ * -------------------------------------------------------------------------- */
+.nav {
+  border-bottom: 1px solid var(--sitoj-primary-border);
+}
+
+.theme--dark .nav {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.nav--shadow {
+  box-shadow: 0 2px 12px rgba(24, 34, 72, 0.08);
+}
+
+.nav__list--main > .nav__list-item:first-child > a,
+.sitoj-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.8125rem;
+  padding: 0 0.75rem 0 0.35rem;
+  text-decoration: none;
+}
+
+.nav__list--main > .nav__list-item:first-child > a:hover,
+.sitoj-brand-link:hover {
+  text-decoration: none;
+}
+
+.nav__logo {
+  display: block;
+  height: 2.125rem;
+  width: 2.125rem;
+  margin: 0;
+  border-radius: 50%;
+  object-fit: contain;
+  flex-shrink: 0;
+  background-color: #FFF;
+}
+
+.sitoj-brand-name {
+  color: var(--sitoj-primary);
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+@media only screen and (max-width: 600px) {
+  .nav__logo,
+  .sitoj-brand-name {
+    display: none;
+  }
+}
+
+/* 顶栏导航激活、悬停与注册按钮 */
+.nav .nav__item.nav--active {
+  border-color: var(--sitoj-primary);
+  color: var(--sitoj-primary);
+  font-weight: 600;
+}
+
+.nav .nav__item.nav--active:before {
+  box-shadow: none;
+}
+
+.nav .nav__item:hover {
+  border-color: var(--sitoj-primary-light);
+  background: var(--sitoj-primary-soft);
+  color: var(--sitoj-primary);
+}
+
+.nav .nav__item--round {
+  border-color: var(--sitoj-primary);
+  color: var(--sitoj-primary);
+}
+
+.nav .nav__item--round:visited,
+.nav .nav__item--round:active {
+  color: var(--sitoj-primary);
+}
+
+.nav .nav__item--round:hover {
+  background-color: var(--sitoj-primary-fill);
+  border-color: var(--sitoj-primary-fill);
+  color: #FFF;
+}
+
+.nav__item.nav--active {
+  border-color: var(--sitoj-primary-light);
+}
+
+@media only screen and (max-width: 600px) {
+  .header--mobile,
+  .location {
+    background: var(--sitoj-primary-fill);
+  }
+
+  .nav__item.nav--active,
+  .nav__item--round.nav--active,
+  .nav .dropdown-target.menu .menu__link.nav--active {
+    border-color: var(--sitoj-primary-light);
+  }
+
+  .nav__item:hover,
+  .nav__item--round:hover,
+  .nav .dropdown-target.menu .menu__link:hover {
+    border-color: var(--sitoj-primary-light);
+    background: rgba(255, 255, 255, 0.1);
+    color: #FFF;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * 主按钮、正文链接与提示块
+ * -------------------------------------------------------------------------- */
+.button:not(.codicon).primary {
+  border-color: var(--sitoj-primary-fill);
+  background-color: var(--sitoj-primary-fill);
+  border-radius: 6px;
+}
+
+.button:not(.codicon).primary.rounded {
+  border-radius: 1.0625rem;
+}
+
+.button:not(.codicon).primary,
+.button:not(.codicon).primary:visited,
+.button:not(.codicon).primary:hover,
+.typo .button:not(.codicon).primary,
+.typo .button:not(.codicon).primary:visited,
+.typo .button:not(.codicon).primary:hover {
+  color: #FFF;
+}
+
+.button:not(.codicon).primary:not(.disabled):hover,
+.button:not(.codicon).primary:not(.disabled):focus {
+  background-color: var(--sitoj-primary-fill-hover);
+  border-color: var(--sitoj-primary-fill-hover);
+  box-shadow: 0 4px 12px rgba(58, 73, 152, 0.28);
+}
+
+.button:not(.codicon):focus-visible {
+  outline: 2px solid var(--sitoj-primary);
+  outline-offset: 2px;
+}
+
+.typo a:not(.user-profile-name):not(.media-link),
+.typo .link:not(.user-profile-name):not(.media-link),
+.typo-a:not(.user-profile-name):not(.media-link),
+.typo a:visited:not(.user-profile-name):not(.media-link),
+.typo .link:visited:not(.user-profile-name):not(.media-link),
+.typo-a:visited:not(.user-profile-name):not(.media-link),
+.typo a:active:not(.user-profile-name):not(.media-link),
+.typo .link:active:not(.user-profile-name):not(.media-link),
+.typo-a:active:not(.user-profile-name):not(.media-link),
+.typo a:hover:not(.user-profile-name):not(.media-link),
+.typo .link:hover:not(.user-profile-name):not(.media-link),
+.typo-a:hover:not(.user-profile-name):not(.media-link),
+.theme--dark .typo a:not(.user-profile-name):not(.media-link),
+.theme--dark .typo .link:not(.user-profile-name):not(.media-link),
+.theme--dark .typo-a:not(.user-profile-name):not(.media-link),
+.theme--dark .typo a:visited:not(.user-profile-name):not(.media-link),
+.theme--dark .typo .link:visited:not(.user-profile-name):not(.media-link),
+.theme--dark .typo-a:visited:not(.user-profile-name):not(.media-link),
+.theme--dark .typo a:active:not(.user-profile-name):not(.media-link),
+.theme--dark .typo .link:active:not(.user-profile-name):not(.media-link),
+.theme--dark .typo-a:active:not(.user-profile-name):not(.media-link),
+.theme--dark .typo a:hover:not(.user-profile-name):not(.media-link),
+.theme--dark .typo .link:hover:not(.user-profile-name):not(.media-link),
+.theme--dark .typo-a:hover:not(.user-profile-name):not(.media-link) {
+  color: var(--sitoj-primary);
+}
+
+.collapsible-content .collapsible-toggle__link,
+.dczcomments__operations a:hover,
+.calendar__header button:hover {
+  color: var(--sitoj-primary);
+}
+
+blockquote.note {
+  border-left-color: var(--sitoj-primary);
+  background: #F4F6FC;
+}
+
+blockquote.note:before {
+  color: var(--sitoj-primary);
+}
+
+.theme--dark blockquote.note {
+  border-left-color: var(--sitoj-primary);
+  background: rgb(23, 23, 23);
+}
+
+/* --------------------------------------------------------------------------
+ * 表单控件聚焦态与选择控件
+ * -------------------------------------------------------------------------- */
+.select:focus,
+input.textbox:focus,
+textarea.textbox:focus,
+span.textbox:focus,
+.autocomplete-wrapper:focus,
+.autocomplete-wrapper.focused {
+  border-color: var(--sitoj-primary);
+  outline: 2px solid var(--sitoj-focus-ring);
+  outline-offset: 0;
+  box-shadow: 0 0 0 2px var(--sitoj-focus-ring);
+}
+
+.theme--dark .select:focus {
+  border-color: var(--sitoj-primary);
+  outline-color: var(--sitoj-focus-ring);
+}
+
+label.textbox.material input:enabled:-moz-read-write:focus,
+label.textbox.material input:enabled:read-write:focus {
+  border-color: var(--sitoj-primary);
+}
+
+label.textbox.material.focus {
+  color: var(--sitoj-primary);
+}
+
+.radiobox.with-image .radiobox__image-container:hover {
+  border: 2px solid var(--sitoj-primary);
+}
+
+.checkbox input:checked {
+  background: var(--sitoj-primary-fill);
+  border-color: var(--sitoj-primary-fill);
+}
+
+/* --------------------------------------------------------------------------
+ * 菜单、标签页与分页器
+ * -------------------------------------------------------------------------- */
+a.menu__link:not(.disabled):hover,
+button.menu__link:not(.disabled):hover {
+  border-color: var(--sitoj-primary);
+  background: var(--sitoj-primary-soft);
+  color: var(--sitoj-primary);
+}
+
+.theme--dark a.menu__link:not(.disabled):hover,
+.theme--dark button.menu__link:not(.disabled):hover {
+  color: var(--sitoj-primary);
+  background-color: var(--sitoj-primary-soft);
+  border-color: var(--sitoj-primary);
+}
+
+a.menu__link.active,
+button.menu__link.active,
+a.menu__link.active:hover,
+button.menu__link.active:hover,
+.theme--dark a.menu__link.active,
+.theme--dark button.menu__link.active,
+.theme--dark a.menu__link.active:hover,
+.theme--dark button.menu__link.active:hover {
+  background-color: var(--sitoj-primary-fill);
+  border-color: var(--sitoj-primary-active);
+  color: #FFF;
+}
+
+.section__tab-container:not(.immersive) .section__tab-header-item:hover,
+.page--problem_detail .section__tab-header-item:hover,
+.page--contest_detail_problem .section__tab-header-item:hover,
+.page--homework_detail_problem .section__tab-header-item:hover {
+  border-color: var(--sitoj-primary);
+  background: var(--sitoj-primary-soft);
+}
+
+.section__tab-container:not(.immersive) .section__tab-header-item.tab--active,
+.section__tab-container:not(.immersive) .section__tab-header-item.selected {
+  border-color: var(--sitoj-primary);
+  color: var(--sitoj-primary);
+  font-weight: 600;
+}
+
+.pager__item.link:hover {
+  border-color: var(--sitoj-primary);
+  color: var(--sitoj-primary);
+}
+
+.pager__item.current {
+  color: var(--sitoj-primary) !important;
+  border-color: var(--sitoj-primary) !important;
+}
+
+/* --------------------------------------------------------------------------
+ * 标签、筛选器、表态、表格、进度条与编辑器组件
+ * -------------------------------------------------------------------------- */
+.problem__tag-link:hover,
+.contest-tag:hover,
+.discussion-node-tag:hover,
+.widget--category-filter__tag:hover,
+.search-tag__item.selected,
+.category-filter__header .list .list__item.selected {
+  background: var(--sitoj-primary-fill) !important;
+  border-color: var(--sitoj-primary-fill);
+  color: #FFF !important;
+}
+
+.reactions .reaction.active,
+.reactions .reaction:hover {
+  border-color: var(--sitoj-primary-fill);
+  color: #FFF !important;
+}
+
+.reactions .reaction.active {
+  background-color: var(--sitoj-primary-fill) !important;
+}
+
+.reactions .reaction:hover {
+  background-color: var(--sitoj-primary-light) !important;
+}
+
+.data-table.is--full-row tr:hover {
+  background: var(--sitoj-primary-soft);
+}
+
+.theme--dark .data-table.is--full-row tr:hover {
+  background: rgba(143, 160, 242, 0.12);
+}
+
+.page--domain_permission .col--family {
+  background: var(--sitoj-primary-fill);
+  border-top: 2px solid var(--sitoj-primary-active);
+}
+
+#nprogress .bar {
+  background: var(--sitoj-primary);
+}
+
+#nprogress .spinner-icon {
+  border-top-color: var(--sitoj-primary);
+  border-left-color: var(--sitoj-primary);
+}
+
+.loader,
+[data-mode-id=markdown] > .monaco-editor [widgetid="suggest.details"] a[title="#loader"],
+[data-mode-id=markdown] > .monaco-editor .suggest-details.no-type a[title="#loader"] {
+  border-color: rgba(58, 73, 152, 0.2);
+  border-left-color: var(--sitoj-primary);
+}
+
+.scratchpad__panel-title,
+.side--other .messagepad__message__body,
+.messagepad__input button:enabled {
+  background: var(--sitoj-primary-fill);
+  background-color: var(--sitoj-primary-fill);
+}
+
+.messagepad__input button:enabled:hover {
+  background-color: var(--sitoj-primary-fill-hover);
+}
+
+.side--other .messagepad__message__body:after {
+  border-top-color: var(--sitoj-primary-fill);
+}
+
+.flatpickr-day.selected,
+.flatpickr-day.startRange,
+.flatpickr-day.endRange,
+.flatpickr-day.selected.inRange,
+.flatpickr-day.startRange.inRange,
+.flatpickr-day.endRange.inRange,
+.flatpickr-day.selected:focus,
+.flatpickr-day.startRange:focus,
+.flatpickr-day.endRange:focus,
+.flatpickr-day.selected:hover,
+.flatpickr-day.startRange:hover,
+.flatpickr-day.endRange:hover,
+.flatpickr-day.selected.prevMonthDay,
+.flatpickr-day.startRange.prevMonthDay,
+.flatpickr-day.endRange.prevMonthDay,
+.flatpickr-day.selected.nextMonthDay,
+.flatpickr-day.startRange.nextMonthDay,
+.flatpickr-day.endRange.nextMonthDay {
+  background: var(--sitoj-primary-fill);
+  border-color: var(--sitoj-primary-fill);
+}
+
+.flatpickr-day.selected.startRange + .endRange:not(:nth-child(7n+1)),
+.flatpickr-day.startRange.startRange + .endRange:not(:nth-child(7n+1)),
+.flatpickr-day.endRange.startRange + .endRange:not(:nth-child(7n+1)) {
+  box-shadow: -10px 0 0 var(--sitoj-primary-fill);
+}
+
+.flatpickr-day.week.selected {
+  box-shadow: -5px 0 0 var(--sitoj-primary-fill), 5px 0 0 var(--sitoj-primary-fill);
+}
+
+.bp6-progress-bar.bp6-intent-primary .bp6-progress-meter {
+  background-color: var(--sitoj-primary-fill);
+}
+
+.md-editor div.mk-cute-theme {
+  --md-theme-link-color: var(--sitoj-primary);
+  --md-theme-link-hover-color: var(--sitoj-primary-hover);
+  --md-theme-quote-border: 4px solid var(--sitoj-primary-fill);
+  --md-theme-quote-bg-color: rgba(58, 73, 152, 0.08);
+}
+
+div.mk-cute-theme a {
+  border-block-end-color: var(--sitoj-primary);
+}
+
+div.mk-cute-theme blockquote:before,
+div.mk-cute-theme blockquote:after {
+  color: var(--sitoj-primary);
+}
+
+.footer {
+  border-top: 1px solid var(--sitoj-primary-border);
+}
+
+/* --------------------------------------------------------------------------
+ * Windows 强制高对比度模式（Forced Colors Mode）无障碍兼容
+ * -------------------------------------------------------------------------- */
+@media (forced-colors: active) {
+  .section {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .nav {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .nav .nav__item.nav--active,
+  .section__tab-container:not(.immersive) .section__tab-header-item.tab--active,
+  .section__tab-container:not(.immersive) .section__tab-header-item.selected,
+  .pager__item.current {
+    border-color: Highlight;
+    color: Highlight;
+  }
+
+  .button:not(.codicon).primary {
+    border: 2px solid ButtonText;
+    background-color: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  a.menu__link.active,
+  button.menu__link.active {
+    outline: 2px solid Highlight;
+  }
+
+  .select:focus,
+  input.textbox:focus,
+  textarea.textbox:focus,
+  span.textbox:focus,
+  .button:not(.codicon):focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

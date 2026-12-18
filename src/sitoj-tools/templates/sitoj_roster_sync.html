@@ -98,7 +98,7 @@
           <td>{{ item.targetDisplayName }}</td>
           <td>
             {% if item.action == 'create_and_sync' %}
-              <span style="color: #1565c0; font-weight: 600;">新建账号并加域</span>
+              <span style="color: var(--sitoj-primary, #3A4998); font-weight: 600;">新建账号并加域</span>
             {% elif item.action == 'sync_existing' %}
               <span style="color: #2e7d32; font-weight: 600;">已有账号加域</span>
             {% elif item.action == 'blocked_permission' %}
