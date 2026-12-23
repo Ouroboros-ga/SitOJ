@@ -1,4 +1,5 @@
 import './sitoj-theme.css';
+import { initSitOjFormGuard } from './sitoj-form-guard';
 
 const SITOJ_THEME_COLOR = '#3A4998';
 const SITOJ_BRAND_TEXT = 'SitOJ';
@@ -52,11 +53,16 @@ export function initSitOjBranding(): void {
     }
 }
 
+function initSitOjFrontend(): void {
+    initSitOjBranding();
+    initSitOjFormGuard();
+}
+
 if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initSitOjBranding, { once: true });
+        document.addEventListener('DOMContentLoaded', initSitOjFrontend, { once: true });
     } else {
-        initSitOjBranding();
+        initSitOjFrontend();
     }
-    window.addEventListener('vjContentNew', initSitOjBranding);
+    window.addEventListener('vjContentNew', initSitOjFrontend);
 }

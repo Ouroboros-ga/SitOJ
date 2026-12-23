@@ -18,6 +18,13 @@
   --sitoj-canvas-bg: #F5F7FB;
   --sitoj-card-border: rgba(58, 73, 152, 0.08);
   --sitoj-card-shadow: 0 2px 10px rgba(24, 34, 72, 0.05);
+  --sitoj-error: #DC2626;
+  --sitoj-error-ring: rgba(220, 38, 38, 0.14);
+  --sitoj-error-bg: #FEF2F2;
+  --sitoj-error-border: #FECACA;
+  --sitoj-success: #15803D;
+  --sitoj-success-bg: #F0FDF4;
+  --sitoj-success-border: #BBF7D0;
 
   /* 同步 Mantine 与 Element 主题变量 */
   --mantine-primary-color-filled: #3A4998;
@@ -53,6 +60,13 @@ html.dark {
   --sitoj-canvas-bg: #121212;
   --sitoj-card-border: rgba(255, 255, 255, 0.08);
   --sitoj-card-shadow: none;
+  --sitoj-error: #F87171;
+  --sitoj-error-ring: rgba(248, 113, 113, 0.22);
+  --sitoj-error-bg: rgba(239, 68, 68, 0.14);
+  --sitoj-error-border: rgba(248, 113, 113, 0.45);
+  --sitoj-success: #4ADE80;
+  --sitoj-success-bg: rgba(34, 197, 94, 0.14);
+  --sitoj-success-border: rgba(74, 222, 128, 0.45);
 
   --mantine-primary-color-filled: #4E60B8;
   --mantine-primary-color-filled-hover: #5F71C9;
@@ -546,9 +560,244 @@ div.mk-cute-theme blockquote:after {
 }
 
 /* --------------------------------------------------------------------------
+ * 全站前端表单校验：标准行内红框抖动、极简错误小字与顶部悬浮 Toast
+ * -------------------------------------------------------------------------- */
+.sitoj-visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+@keyframes sitoj-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+
+@keyframes sitoj-err-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sitoj-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sitoj-field-shake {
+  animation: sitoj-shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.sitoj-field-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--sitoj-error);
+  animation: sitoj-err-in 0.16s ease-out;
+}
+
+.sitoj-field-error__icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+.sitoj-selection-box {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input.textbox:is(:user-invalid, .sitoj-field-invalid),
+textarea.textbox:is(:user-invalid, .sitoj-field-invalid),
+select.select:is(:user-invalid, .sitoj-field-invalid),
+.autocomplete-wrapper.sitoj-field-invalid,
+.md-editor.sitoj-field-invalid,
+.monaco-editor.sitoj-field-invalid,
+.sitoj-selection-box.sitoj-field-invalid {
+  border-color: var(--sitoj-error) !important;
+  box-shadow: 0 0 0 2px var(--sitoj-error-ring);
+}
+
+input.textbox:is(:user-invalid, .sitoj-field-invalid):focus,
+textarea.textbox:is(:user-invalid, .sitoj-field-invalid):focus,
+select.select:is(:user-invalid, .sitoj-field-invalid):focus {
+  border-color: var(--sitoj-error) !important;
+  outline-color: var(--sitoj-error-ring);
+  box-shadow: 0 0 0 2.5px var(--sitoj-error-ring);
+}
+
+.layout--immersive .sitoj-field-error {
+  color: #FECACA;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  text-align: left;
+}
+
+.layout--immersive label.textbox.material.sitoj-field-invalid input,
+.layout--immersive label.textbox.material input.sitoj-field-invalid {
+  border-bottom-color: #FCA5A5 !important;
+  box-shadow: none;
+}
+
+.sitoj-btn-submitting {
+  opacity: 0.72;
+  cursor: wait !important;
+}
+
+/* 顶部居中轻量悬浮 Toast（仅用于全局错与无跳转成功提示） */
+.sitoj-toast-host {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  width: min(calc(100vw - 32px), 480px);
+}
+
+.sitoj-toast {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--sitoj-card-border);
+  background: #FFFFFF;
+  color: #1F2937;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  animation: sitoj-toast-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.sitoj-toast--error {
+  border-color: var(--sitoj-error-border);
+  background: var(--sitoj-error-bg);
+  color: var(--sitoj-error);
+}
+
+.sitoj-toast--success {
+  border-color: var(--sitoj-success-border);
+  background: var(--sitoj-success-bg);
+  color: var(--sitoj-success);
+}
+
+.sitoj-toast--leaving {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.sitoj-toast__icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.sitoj-toast__text {
+  word-break: break-word;
+}
+
+.sitoj-toast__close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 2px;
+  margin-left: 4px;
+  cursor: pointer;
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.sitoj-toast__close:hover {
+  opacity: 1;
+}
+
+.theme--dark .sitoj-toast {
+  background: #1F2024;
+  color: #F3F4F6;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.theme--dark .sitoj-toast--error {
+  border-color: var(--sitoj-error-border);
+  background: #2B1719;
+  color: var(--sitoj-error);
+}
+
+.theme--dark .sitoj-toast--success {
+  border-color: var(--sitoj-success-border);
+  background: #13281D;
+  color: var(--sitoj-success);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sitoj-field-shake,
+  .sitoj-field-error,
+  .sitoj-toast {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
  * Windows 强制高对比度模式（Forced Colors Mode）无障碍兼容
  * -------------------------------------------------------------------------- */
 @media (forced-colors: active) {
+  .sitoj-toast,
+  .sitoj-field-error {
+    border: 2px solid CanvasText;
+    background-color: Canvas;
+    color: CanvasText;
+  }
+
+  .sitoj-field-error {
+    border: 0;
+  }
+
+  input.textbox:is(:user-invalid, .sitoj-field-invalid),
+  textarea.textbox:is(:user-invalid, .sitoj-field-invalid),
+  select.select:is(:user-invalid, .sitoj-field-invalid),
+  .autocomplete-wrapper.sitoj-field-invalid,
+  .md-editor.sitoj-field-invalid,
+  .monaco-editor.sitoj-field-invalid,
+  .sitoj-selection-box.sitoj-field-invalid {
+    border: 2px solid Highlight !important;
+    outline: 2px solid Highlight;
+    box-shadow: none;
+  }
   .section {
     border: 1px solid CanvasText;
     box-shadow: none;

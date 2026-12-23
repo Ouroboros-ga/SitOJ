@@ -23,6 +23,7 @@
 - [04 - 统一身份认证（CAS / OAuth2 / OIDC）预留接入契约](./docs/04-auth-cas-contract.md)
 - [05 - SitOJ 开发文档与本地联调指南](./docs/05-dev-guide.md)
 - [06 - SitOJ 正式上线可用开发工作内容计划](./docs/06-launch-plan.md)
+- [07 - SitOJ 前端渐进式重构架构方案（Arco Design + 洛谷风）](./docs/07-sitoj-ui-refactor-plan.md)
 
 ## 后台插件与前端主题
 
@@ -31,7 +32,7 @@
 - 本地单元测试（需 Node.js >= 22，无第三方依赖）：
 
 ```bash
-node --import ./tests/ts-resolve-hook.mjs --test tests/sitoj-tools/csv.test.ts tests/sitoj-tools/roster.test.ts tests/sitoj-tools/grade.test.ts tests/sitoj-theme/theme.test.ts
+node --import ./tests/ts-resolve-hook.mjs --test tests/sitoj-tools/csv.test.ts tests/sitoj-tools/roster.test.ts tests/sitoj-tools/grade.test.ts tests/sitoj-theme/theme.test.ts tests/sitoj-theme/form-guard.test.ts
 ```
 
 ## 目录约定

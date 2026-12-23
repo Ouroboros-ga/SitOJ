@@ -42,19 +42,21 @@
       <input type="file" id="sitoj-csv-file" accept=".csv,.txt,text/csv,text/plain" style="display: none;">
     </div>
 
-    <form method="post">
+    <form method="post" id="sitoj-roster-form" data-sitoj-submit="native">
       <div class="row">
         <div class="columns">
-          <label>花名册内容（CSV / 制表符文本）
-            <textarea name="csv" id="sitoj-csv-input" rows="10" class="textbox" spellcheck="false" placeholder="studentId,name,group,displayName,password&#10;20260001,张三,class1,,">{{ csv }}</textarea>
+          <label for="sitoj-csv-input">花名册内容（CSV / 制表符文本）<span aria-hidden="true" style="color: #c62828;"> *</span>
+            <textarea name="csv" id="sitoj-csv-input" rows="10" class="textbox" spellcheck="false" required aria-invalid="false" placeholder="studentId,name,group,displayName,password&#10;20260001,张三,class1,,">{{ csv }}</textarea>
           </label>
+          <div id="sitoj-csv-error" class="sitoj-field-error" hidden></div>
         </div>
       </div>
       <div class="row" style="margin-top: 10px;">
         <div class="medium-6 columns">
-          <label>统一默认初始密码（可选，仅对本次新建且未单独指定密码的账号生效，留空则随机生成 10 位密码）
-            <input type="text" name="defaultPassword" value="{{ defaultPassword }}" class="textbox" placeholder="至少 6 位，留空自动随机生成">
+          <label for="sitoj-default-password">统一默认初始密码（可选，仅对本次新建且未单独指定密码的账号生效，留空则随机生成 10 位密码）
+            <input type="text" id="sitoj-default-password" name="defaultPassword" value="{{ defaultPassword }}" class="textbox" minlength="6" aria-invalid="false" placeholder="至少 6 位，留空自动随机生成">
           </label>
+          <div id="sitoj-pwd-error" class="sitoj-field-error" hidden></div>
         </div>
       </div>
       <div style="margin-top: 14px; display: flex; gap: 10px; align-items: center;">
@@ -126,27 +128,169 @@
 
 <script>
 (function () {
+  var form = document.getElementById('sitoj-roster-form');
   var dropzone = document.getElementById('sitoj-dropzone');
   var fileInput = document.getElementById('sitoj-csv-file');
   var textarea = document.getElementById('sitoj-csv-input');
+  var pwdInput = document.getElementById('sitoj-default-password');
   var hint = document.getElementById('sitoj-file-hint');
+  var csvError = document.getElementById('sitoj-csv-error');
+  var pwdError = document.getElementById('sitoj-pwd-error');
+  var csvTouched = false;
+  var pwdTouched = false;
+  var isSubmitting = false;
+
+  function shakeEl(el) {
+    if (!el) return;
+    if (window.SitOjFormGuard && typeof window.SitOjFormGuard.triggerShake === 'function') {
+      window.SitOjFormGuard.triggerShake(el);
+      return;
+    }
+    el.classList.remove('sitoj-field-shake');
+    void el.offsetWidth;
+    el.classList.add('sitoj-field-shake');
+    window.setTimeout(function () { el.classList.remove('sitoj-field-shake'); }, 450);
+  }
+
+  function renderErrorContent(errEl, msg) {
+    errEl.innerHTML = '<svg class="sitoj-field-error__icon" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">'
+      + '<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"></circle>'
+      + '<path d="M8 4.6v4.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>'
+      + '<circle cx="8" cy="11.2" r="0.85" fill="currentColor"></circle></svg>';
+    var span = document.createElement('span');
+    span.textContent = msg;
+    errEl.appendChild(span);
+  }
+
+  function setFieldError(input, errEl, msg, shouldShake) {
+    if (!input || !errEl) return;
+    if (msg) {
+      input.setAttribute('aria-invalid', 'true');
+      input.classList.add('sitoj-field-invalid');
+      input.setAttribute('aria-describedby', errEl.id);
+      renderErrorContent(errEl, msg);
+      errEl.hidden = false;
+      if (shouldShake) shakeEl(input);
+    } else {
+      input.setAttribute('aria-invalid', 'false');
+      input.classList.remove('sitoj-field-invalid', 'sitoj-field-shake');
+      input.removeAttribute('aria-describedby');
+      errEl.innerHTML = '';
+      errEl.hidden = true;
+    }
+  }
+
+  function hasUnclosedQuote(text) {
+    var inQuotes = false;
+    for (var i = 0; i < text.length; i += 1) {
+      if (text[i] === '"') {
+        if (inQuotes && text[i + 1] === '"') {
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      }
+    }
+    return inQuotes;
+  }
+
+  function countNonEmptyLines(text) {
+    var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    var count = 0;
+    for (var i = 0; i < lines.length; i += 1) {
+      if (lines[i].trim().length > 0) count += 1;
+    }
+    return count;
+  }
+
+  function validateCsv() {
+    var val = (textarea && textarea.value ? textarea.value : '').replace(/^\uFEFF/, '');
+    if (!val.trim()) return '请先拖拽 CSV 文件或在文本框中粘贴花名册内容。';
+    if (hasUnclosedQuote(val)) return 'CSV 内容存在未闭合的双引号，请检查后重试。';
+    return '';
+  }
+
+  function validatePassword() {
+    var val = pwdInput && pwdInput.value ? pwdInput.value.trim() : '';
+    if (val && val.length < 6) return '统一默认初始密码长度至少为 6 位（留空则自动随机生成）。';
+    return '';
+  }
 
   function loadFile(file) {
     if (!file) return;
     var reader = new FileReader();
     reader.onload = function (ev) {
-      textarea.value = typeof ev.target.result === 'string' ? ev.target.result : '';
-      if (hint) hint.textContent = '已加载文件：' + file.name + '（请点击“预览（Dry-run）”检查数据）';
+      var text = typeof ev.target.result === 'string' ? ev.target.result : '';
+      if (!text.trim()) {
+        if (hint) hint.textContent = '所选文件为空，请重新选择有效的 UTF-8 CSV 文件。';
+        setFieldError(textarea, csvError, '所选文件内容为空。', true);
+        return;
+      }
+      textarea.value = text;
+      csvTouched = true;
+      var msg = validateCsv();
+      setFieldError(textarea, csvError, msg, Boolean(msg));
+      if (!msg && hint) {
+        hint.textContent = '已加载文件：' + file.name + '（共 ' + countNonEmptyLines(text) + ' 行非空数据，请点击“预览（Dry-run）”检查）';
+      }
     };
     reader.readAsText(file, 'UTF-8');
+  }
+
+  if (textarea) {
+    textarea.addEventListener('blur', function () {
+      csvTouched = true;
+      setFieldError(textarea, csvError, validateCsv(), false);
+    });
+    textarea.addEventListener('input', function () {
+      if (csvTouched && textarea.getAttribute('aria-invalid') === 'true') {
+        setFieldError(textarea, csvError, validateCsv(), false);
+      }
+    });
+  }
+
+  if (pwdInput) {
+    pwdInput.addEventListener('blur', function () {
+      pwdTouched = true;
+      setFieldError(pwdInput, pwdError, validatePassword(), false);
+    });
+    pwdInput.addEventListener('input', function () {
+      if (pwdTouched && pwdInput.getAttribute('aria-invalid') === 'true') {
+        setFieldError(pwdInput, pwdError, validatePassword(), false);
+      }
+    });
+  }
+
+  if (form) {
+    form.addEventListener('submit', function (ev) {
+      if (isSubmitting) {
+        ev.preventDefault();
+        return;
+      }
+      csvTouched = true;
+      pwdTouched = true;
+      var cMsg = validateCsv();
+      var pMsg = validatePassword();
+      setFieldError(textarea, csvError, cMsg, Boolean(cMsg));
+      setFieldError(pwdInput, pwdError, pMsg, Boolean(pMsg));
+
+      if (cMsg || pMsg) {
+        ev.preventDefault();
+        if (cMsg && textarea) textarea.focus();
+        else if (pMsg && pwdInput) pwdInput.focus();
+        return;
+      }
+
+      isSubmitting = true;
+    });
   }
 
   if (dropzone && fileInput) {
     dropzone.addEventListener('click', function () { fileInput.click(); });
     dropzone.addEventListener('dragover', function (ev) {
       ev.preventDefault();
-      dropzone.style.borderColor = '#1976d2';
-      dropzone.style.background = '#e3f2fd';
+      dropzone.style.borderColor = 'var(--sitoj-primary, #3A4998)';
+      dropzone.style.background = 'var(--sitoj-primary-soft, #EEF1FA)';
     });
     dropzone.addEventListener('dragleave', function () {
       dropzone.style.borderColor = '#90a4ae';

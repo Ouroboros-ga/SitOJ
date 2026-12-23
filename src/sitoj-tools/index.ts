@@ -207,6 +207,8 @@ class GradeExportHandler extends Handler {
             contests: contestItems,
             groups: groupNames,
             selectedGroup: '',
+            selectedTids: [] as string[],
+            weights: {} as Record<string, string>,
             errorMessage: '',
         };
     }
@@ -225,6 +227,14 @@ class GradeExportHandler extends Handler {
             contestById.set(c.docId.toHexString(), c);
         }
 
+        const weights: Record<string, string> = {};
+        for (const c of contestItems) {
+            const rawWeight = payload[`weight_${c.id}`];
+            if (rawWeight !== undefined && rawWeight !== null && String(rawWeight).trim() !== '') {
+                weights[c.id] = String(rawWeight).trim();
+            }
+        }
+
         const selectedContests = rawTids
             .map((id) => contestById.get(id))
             .filter((c): c is any => Boolean(c));
@@ -236,6 +246,8 @@ class GradeExportHandler extends Handler {
                 contests: contestItems,
                 groups: groupNames,
                 selectedGroup: filterGroup,
+                selectedTids: rawTids,
+                weights,
                 errorMessage: '请至少勾选一场作业或比赛后再导出。',
             };
             return;
@@ -324,6 +336,8 @@ class GradeExportHandler extends Handler {
                 contests: contestItems,
                 groups: groupNames,
                 selectedGroup: filterGroup,
+                selectedTids: rawTids,
+                weights,
                 errorMessage: err instanceof Error ? err.message : '导出成绩单失败',
             };
         }

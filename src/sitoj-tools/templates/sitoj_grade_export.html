@@ -21,7 +21,7 @@
       当前域暂无任何作业或比赛记录。
     </div>
     {% else %}
-    <form method="post">
+    <form method="post" id="sitoj-grade-form" data-sitoj-submit="native">
       <div class="row" style="margin-bottom: 14px;">
         <div class="medium-5 columns">
           <label>按用户组筛选（可选）
@@ -33,39 +33,44 @@
             </select>
           </label>
         </div>
-        <div class="medium-7 columns" style="display: flex; gap: 8px; align-items: flex-end; padding-top: 20px;">
+        <div class="medium-7 columns" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 20px;">
           <button type="button" id="sitoj-select-homework" class="rounded button">全选作业</button>
           <button type="button" id="sitoj-select-all" class="rounded button">全选全部</button>
           <button type="button" id="sitoj-select-none" class="rounded button">清空</button>
+          <span id="sitoj-selected-count" style="font-size: 13px; color: #607d8b; margin-left: 4px;">已选择 0 场</span>
         </div>
       </div>
 
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th style="width: 48px;">选择</th>
-            <th>名称</th>
-            <th style="width: 110px;">赛制</th>
-            <th style="width: 120px;">权重系数</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for c in contests %}
-          <tr>
-            <td>
-              <label class="compact checkbox">
-                <input type="checkbox" name="tids" value="{{ c.id }}" class="sitoj-contest-cb" data-rule="{{ c.rule }}">
-              </label>
-            </td>
-            <td>{{ c.title }}</td>
-            <td><code>{{ c.ruleLabel }}</code></td>
-            <td>
-              <input type="number" step="0.01" min="0" name="weight_{{ c.id }}" value="1" class="textbox" style="width: 90px;">
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div id="sitoj-grade-table-wrap" class="sitoj-selection-box">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width: 48px;">选择</th>
+              <th>名称</th>
+              <th style="width: 110px;">赛制</th>
+              <th style="width: 160px;">权重系数</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in contests %}
+            <tr>
+              <td>
+                <label class="compact checkbox">
+                  <input type="checkbox" name="tids" value="{{ c.id }}" class="sitoj-contest-cb" data-rule="{{ c.rule }}" data-title="{{ c.title }}" {% if selectedTids and selectedTids.includes(c.id) %}checked{% endif %}>
+                </label>
+              </td>
+              <td>{{ c.title }}</td>
+              <td><code>{{ c.ruleLabel }}</code></td>
+              <td>
+                <input type="number" step="0.01" min="0" name="weight_{{ c.id }}" value="{{ weights[c.id] if (weights and weights[c.id] !== undefined) else '1' }}" class="textbox sitoj-weight-input" data-tid="{{ c.id }}" aria-invalid="false" style="width: 90px;">
+                <div class="sitoj-field-error sitoj-weight-error" data-for-tid="{{ c.id }}" hidden></div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div id="sitoj-grade-selection-error" class="sitoj-field-error" hidden></div>
 
       <div style="margin-top: 16px;">
         <button type="submit" class="rounded primary button">导出汇总 CSV</button>
@@ -77,26 +82,172 @@
 
 <script>
 (function () {
-  var cbs = document.querySelectorAll('.sitoj-contest-cb');
+  var form = document.getElementById('sitoj-grade-form');
+  var cbs = Array.prototype.slice.call(document.querySelectorAll('.sitoj-contest-cb'));
+  var countEl = document.getElementById('sitoj-selected-count');
+  var tableWrap = document.getElementById('sitoj-grade-table-wrap');
+  var selectionErr = document.getElementById('sitoj-grade-selection-error');
   var btnHw = document.getElementById('sitoj-select-homework');
   var btnAll = document.getElementById('sitoj-select-all');
   var btnNone = document.getElementById('sitoj-select-none');
 
+  function shakeEl(el) {
+    if (!el) return;
+    if (window.SitOjFormGuard && typeof window.SitOjFormGuard.triggerShake === 'function') {
+      window.SitOjFormGuard.triggerShake(el);
+      return;
+    }
+    el.classList.remove('sitoj-field-shake');
+    void el.offsetWidth;
+    el.classList.add('sitoj-field-shake');
+    window.setTimeout(function () { el.classList.remove('sitoj-field-shake'); }, 450);
+  }
+
+  function renderErrorContent(errEl, msg) {
+    errEl.innerHTML = '<svg class="sitoj-field-error__icon" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">'
+      + '<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"></circle>'
+      + '<path d="M8 4.6v4.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>'
+      + '<circle cx="8" cy="11.2" r="0.85" fill="currentColor"></circle></svg>';
+    var span = document.createElement('span');
+    span.textContent = msg;
+    errEl.appendChild(span);
+  }
+
+  function getWeightInput(tid) {
+    return document.querySelector('.sitoj-weight-input[data-tid="' + tid + '"]');
+  }
+
+  function getWeightError(tid) {
+    return document.querySelector('.sitoj-weight-error[data-for-tid="' + tid + '"]');
+  }
+
+  function setWeightError(tid, msg, shouldShake) {
+    var input = getWeightInput(tid);
+    var errEl = getWeightError(tid);
+    if (!input || !errEl) return;
+    if (msg) {
+      input.setAttribute('aria-invalid', 'true');
+      input.classList.add('sitoj-field-invalid');
+      renderErrorContent(errEl, msg);
+      errEl.hidden = false;
+      if (shouldShake) shakeEl(input);
+    } else {
+      input.setAttribute('aria-invalid', 'false');
+      input.classList.remove('sitoj-field-invalid', 'sitoj-field-shake');
+      errEl.innerHTML = '';
+      errEl.hidden = true;
+    }
+  }
+
+  function setSelectionError(msg, shouldShake) {
+    if (!tableWrap || !selectionErr) return;
+    if (msg) {
+      tableWrap.classList.add('sitoj-field-invalid');
+      renderErrorContent(selectionErr, msg);
+      selectionErr.hidden = false;
+      if (shouldShake) shakeEl(tableWrap);
+    } else {
+      tableWrap.classList.remove('sitoj-field-invalid', 'sitoj-field-shake');
+      selectionErr.innerHTML = '';
+      selectionErr.hidden = true;
+    }
+  }
+
+  function validateWeightValue(raw) {
+    var trimmed = (raw || '').trim();
+    if (!trimmed) return '请填写非负数字。';
+    var num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) return '权重须 ≥ 0。';
+    return '';
+  }
+
+  function updateCount() {
+    var checkedCount = 0;
+    cbs.forEach(function (cb) { if (cb.checked) checkedCount += 1; });
+    if (countEl) countEl.textContent = '已选择 ' + checkedCount + ' 场';
+    if (checkedCount > 0) setSelectionError('', false);
+  }
+
+  cbs.forEach(function (cb) {
+    cb.addEventListener('change', function () {
+      updateCount();
+      if (!cb.checked) {
+        setWeightError(cb.value, '', false);
+      }
+    });
+  });
+
+  document.querySelectorAll('.sitoj-weight-input').forEach(function (input) {
+    var tid = input.getAttribute('data-tid');
+    input.addEventListener('blur', function () {
+      var cb = document.querySelector('.sitoj-contest-cb[value="' + tid + '"]');
+      if (cb && cb.checked) {
+        setWeightError(tid, validateWeightValue(input.value), false);
+      }
+    });
+    input.addEventListener('input', function () {
+      if (input.getAttribute('aria-invalid') === 'true') {
+        setWeightError(tid, validateWeightValue(input.value), false);
+      }
+    });
+  });
+
   if (btnHw) {
     btnHw.addEventListener('click', function () {
-      cbs.forEach(function (cb) { cb.checked = cb.getAttribute('data-rule') === 'homework'; });
+      cbs.forEach(function (cb) {
+        cb.checked = cb.getAttribute('data-rule') === 'homework';
+        if (!cb.checked) setWeightError(cb.value, '', false);
+      });
+      updateCount();
     });
   }
   if (btnAll) {
     btnAll.addEventListener('click', function () {
       cbs.forEach(function (cb) { cb.checked = true; });
+      updateCount();
     });
   }
   if (btnNone) {
     btnNone.addEventListener('click', function () {
-      cbs.forEach(function (cb) { cb.checked = false; });
+      cbs.forEach(function (cb) {
+        cb.checked = false;
+        setWeightError(cb.value, '', false);
+      });
+      updateCount();
     });
   }
+
+  if (form) {
+    form.addEventListener('submit', function (ev) {
+      var checked = cbs.filter(function (cb) { return cb.checked; });
+      if (checked.length === 0) {
+        ev.preventDefault();
+        setSelectionError('请至少勾选一场作业或比赛后再导出。', true);
+        if (cbs[0]) cbs[0].focus();
+        return;
+      }
+
+      setSelectionError('', false);
+      var firstBadInput = null;
+      var badCount = 0;
+      checked.forEach(function (cb) {
+        var input = getWeightInput(cb.value);
+        var msg = validateWeightValue(input ? input.value : '');
+        setWeightError(cb.value, msg, Boolean(msg));
+        if (msg) {
+          badCount += 1;
+          if (!firstBadInput) firstBadInput = input;
+        }
+      });
+
+      if (badCount > 0) {
+        ev.preventDefault();
+        if (firstBadInput) firstBadInput.focus();
+      }
+    });
+  }
+
+  updateCount();
 })();
 </script>
 {% endblock %}
