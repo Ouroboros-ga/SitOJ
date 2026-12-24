@@ -29,10 +29,10 @@ const repoRoot = resolve(testDir, '../..');
 
 test('atomic validators align with HydroOJ backend constraints', () => {
     assert.equal(validateDomainId('cs2026'), null);
-    assert.equal(validateDomainId('ab'), '域 ID 长度需为 4~32 个字符。');
-    assert.equal(validateDomainId('1abc'), '域 ID 必须以英文字母开头，不能以数字或下划线开头。');
-    assert.equal(validateDomainId('cs-2026'), '域 ID 仅支持英文字母、数字和下划线（A-Z、a-z、0-9、_）。');
-    assert.equal(validateDomainId(' cs2026 '), '域 ID 首尾不能包含空格。');
+    assert.equal(validateDomainId('ab'), '团队 ID 长度需为 4~32 个字符。');
+    assert.equal(validateDomainId('1abc'), '团队 ID 必须以英文字母开头，不能以数字或下划线开头。');
+    assert.equal(validateDomainId('cs-2026'), '团队 ID 仅支持英文字母、数字和下划线（A-Z、a-z、0-9、_）。');
+    assert.equal(validateDomainId(' cs2026 '), '团队 ID 首尾不能包含空格。');
 
     assert.equal(validateUsername('张三'), null);
     assert.equal(validateUsername('alice'), null);
@@ -278,7 +278,7 @@ test('parseHydroErrorPayload translates ValidationError field aliases and common
 
     assert.ok(parseHydroErrorPayload({ error: { name: 'UserNotFoundError', message: 'User not found' } }).summary.includes('用户不存在'));
     assert.ok(parseHydroErrorPayload({ error: { name: 'InvalidPasswordError', message: 'Invalid password' } }).summary.includes('密码错误'));
-    assert.ok(parseHydroErrorPayload({ error: { name: 'DomainAlreadyExistError', message: 'exists' } }).summary.includes('域 ID 已存在'));
+    assert.ok(parseHydroErrorPayload({ error: { name: 'DomainAlreadyExistError', message: 'exists' } }).summary.includes('团队 ID 已存在'));
     assert.ok(parseHydroErrorPayload({ error: { name: 'CsrfTokenError', message: 'csrf' } }).summary.includes('安全校验失败'));
 
     // 业务错精确映射到对应表单字段

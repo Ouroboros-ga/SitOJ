@@ -99,3 +99,25 @@ test('sitoj-theme homepage motto template replaces external hitokoto cleanly', (
     assert.ok(tpl.includes('进德修业'), '校训模板必须包含「进德修业」');
     assert.ok(!tpl.includes('name="hitokoto"'), '校训模板不得保留 name="hitokoto" 以免被外部随机一言脚本覆写');
 });
+
+test('sitoj-theme zh.yaml localizes domain and training terminology to team and problem list', () => {
+    const localePath = resolve(themeDir, 'locales/zh.yaml');
+    assert.ok(existsSync(localePath), '缺少 src/sitoj-theme/locales/zh.yaml');
+    const content = readFileSync(localePath, 'utf-8');
+    assert.ok(!content.includes('系统团队'), '不得将 system 主站称作「系统团队」');
+
+    const expectedEntries = [
+        'Domain: 团队',
+        'My Domains: 我的团队',
+        'Create Domain: 创建团队',
+        'domain_dashboard: 团队管理',
+        'Training: 题单',
+        'training_main: 题单',
+        'training_create: 创建题单',
+        'Join Domain: 加入团队',
+        'Copy Problem: 引入题目到团队',
+    ];
+    for (const entry of expectedEntries) {
+        assert.ok(content.includes(entry), `locales/zh.yaml 缺少预期词条: ${entry}`);
+    }
+});

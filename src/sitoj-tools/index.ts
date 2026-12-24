@@ -2,8 +2,13 @@ import {
     ContestModel,
     DomainModel,
     Handler,
+    moment,
+    ObjectId,
     PERM,
     PRIV,
+    ProblemModel,
+    SystemModel,
+    TrainingModel,
     UserModel,
 } from 'hydrooj';
 import type { Context } from 'hydrooj';
@@ -20,6 +25,19 @@ import {
     type RosterStore,
     type RosterSyncPlan,
 } from './lib/roster';
+import {
+    buildInviteShareText,
+    buildTeamCreationPlan,
+    generateInviteCode,
+} from './lib/team-wizard';
+import {
+    extractTrainingProblemEntries,
+    isShareAllowed,
+    planProblemTransfer,
+    validateBridgeForm,
+    type ProblemSummary,
+    type TrainingProblemEntry,
+} from './lib/training-bridge';
 
 interface RequestPayload {
     domainId?: string;
@@ -344,10 +362,613 @@ class GradeExportHandler extends Handler {
     }
 }
 
+class TeamWizardHandler extends Handler {
+    async prepare() {
+        this.checkPriv(PRIV.PRIV_CREATE_DOMAIN);
+    }
+
+    private buildJoinUrl(domainId: string): string {
+        const rawBase = String(SystemModel.get('server.url') || '').trim();
+        const path = `/d/${domainId}/domain/join`;
+        if (!rawBase) return path;
+        const base = rawBase.endsWith('/') ? rawBase.slice(0, -1) : rawBase;
+        return `${base}${path}`;
+    }
+
+    async get() {
+        this.response.template = 'sitoj_team_wizard.html';
+        this.response.body = {
+            form: {
+                domainId: '',
+                name: '',
+                preset: 'course',
+                bulletin: '',
+                enableInviteCode: true,
+                inviteCode: generateInviteCode(8),
+                allowExternalShare: false,
+            },
+            createdResult: null,
+            errorMessage: '',
+        };
+    }
+
+    async post(args: RequestPayload) {
+        const payload = extractPayload(this, args);
+        const enableInviteCode = payload.enableInviteCode === '1'
+            || payload.enableInviteCode === 'on'
+            || payload.enableInviteCode === true;
+        const allowExternalShare = payload.allowExternalShare === '1'
+            || payload.allowExternalShare === 'on'
+            || payload.allowExternalShare === true;
+
+        const form = {
+            domainId: typeof payload.domainId === 'string' ? payload.domainId : '',
+            name: typeof payload.name === 'string' ? payload.name : '',
+            preset: typeof payload.preset === 'string' ? payload.preset : 'course',
+            bulletin: typeof payload.bulletin === 'string' ? payload.bulletin : '',
+            enableInviteCode,
+            inviteCode: typeof payload.inviteCode === 'string' ? payload.inviteCode : '',
+            allowExternalShare,
+        };
+
+        const built = buildTeamCreationPlan(form);
+        if (!built.ok) {
+            this.response.template = 'sitoj_team_wizard.html';
+            this.response.body = {
+                form,
+                createdResult: null,
+                errorMessage: built.error,
+            };
+            return;
+        }
+
+        const { plan } = built;
+        try {
+            const existing = await DomainModel.get(plan.domainId);
+            if (existing) {
+                this.response.template = 'sitoj_team_wizard.html';
+                this.response.body = {
+                    form,
+                    createdResult: null,
+                    errorMessage: `团队 ID「${plan.domainId}」已被占用，请更换其他 ID。`,
+                };
+                return;
+            }
+
+            await DomainModel.add(plan.domainId, this.user._id, plan.name, plan.bulletin);
+            if (plan.roles) {
+                await DomainModel.setRoles(plan.domainId, plan.roles);
+            }
+            await DomainModel.edit(plan.domainId, {
+                _join: plan.joinSettings,
+                share: plan.share,
+            } as any);
+
+            const joinUrl = this.buildJoinUrl(plan.domainId);
+            const inviteCode = plan.joinSettings?.code || '';
+            const inviteShareText = inviteCode
+                ? buildInviteShareText(plan.name, joinUrl, inviteCode)
+                : '';
+
+            this.response.template = 'sitoj_team_wizard.html';
+            this.response.body = {
+                form: {
+                    domainId: '',
+                    name: '',
+                    preset: plan.preset,
+                    bulletin: '',
+                    enableInviteCode: plan.preset === 'course',
+                    inviteCode: generateInviteCode(8),
+                    allowExternalShare: false,
+                },
+                createdResult: {
+                    domainId: plan.domainId,
+                    name: plan.name,
+                    presetLabel: plan.presetLabel,
+                    isPrivate: plan.isPrivate,
+                    share: plan.share,
+                    inviteCode,
+                    joinUrl,
+                    inviteShareText,
+                    teamUrl: `/d/${plan.domainId}`,
+                    rosterUrl: `/d/${plan.domainId}/domain/roster-sync`,
+                    problemUrl: `/d/${plan.domainId}/p`,
+                    trainingCreateUrl: `/d/${plan.domainId}/training/create`,
+                },
+                errorMessage: '',
+            };
+        } catch (err) {
+            this.response.template = 'sitoj_team_wizard.html';
+            this.response.body = {
+                form,
+                createdResult: null,
+                errorMessage: err instanceof Error ? err.message : '创建团队时发生未知错误',
+            };
+        }
+    }
+}
+
+class TrainingBridgeHandler extends Handler {
+    domain: any;
+
+    async prepare({ domainId }: { domainId: string }) {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        this.domain = await DomainModel.get(domainId);
+    }
+
+    private toProblemSummary(doc: any): ProblemSummary {
+        return {
+            docId: doc.docId,
+            pid: doc.pid || undefined,
+            title: doc.title || `题目 ${doc.docId}`,
+            hidden: Boolean(doc.hidden),
+            reference: doc.reference
+                ? { domainId: doc.reference.domainId, pid: doc.reference.pid }
+                : undefined,
+        };
+    }
+
+    private async loadEligibleTargetDomains(currentDomainId: string) {
+        const dict = await DomainModel.getDictUserByDomainId(this.user._id);
+        const ids = Array.from(new Set([currentDomainId, ...Object.keys(dict || {})]));
+        const items: Array<{
+            id: string;
+            name: string;
+            isCurrent: boolean;
+            canCreateProblem: boolean;
+            canCreateContest: boolean;
+            canCreateHomework: boolean;
+        }> = [];
+
+        for (const id of ids) {
+            const [ddoc, dudoc] = await Promise.all([
+                DomainModel.get(id),
+                UserModel.getById(id, this.user._id),
+            ]);
+            if (!ddoc || !dudoc) continue;
+            const canCreateContest = Boolean(dudoc.hasPerm(PERM.PERM_CREATE_CONTEST));
+            const canCreateHomework = Boolean(dudoc.hasPerm(PERM.PERM_CREATE_HOMEWORK));
+            if (!canCreateContest && !canCreateHomework) continue;
+            items.push({
+                id: ddoc._id,
+                name: ddoc.name || ddoc._id,
+                isCurrent: ddoc._id.toLowerCase() === currentDomainId.toLowerCase(),
+                canCreateProblem: Boolean(dudoc.hasPerm(PERM.PERM_CREATE_PROBLEM)),
+                canCreateContest,
+                canCreateHomework,
+            });
+        }
+
+        items.sort((a, b) => (a.isCurrent === b.isCurrent ? a.id.localeCompare(b.id) : (a.isCurrent ? -1 : 1)));
+        return items;
+    }
+
+    private groupEntriesByChapter(entries: Array<TrainingProblemEntry & { checked: boolean }>) {
+        const groups: Array<{
+            chapterTitle: string;
+            index: number;
+            entries: Array<TrainingProblemEntry & { checked: boolean }>;
+        }> = [];
+        const byTitle = new Map<string, {
+            chapterTitle: string;
+            index: number;
+            entries: Array<TrainingProblemEntry & { checked: boolean }>;
+        }>();
+        for (const entry of entries) {
+            let group = byTitle.get(entry.chapterTitle);
+            if (!group) {
+                group = {
+                    chapterTitle: entry.chapterTitle,
+                    index: groups.length + 1,
+                    entries: [],
+                };
+                byTitle.set(entry.chapterTitle, group);
+                groups.push(group);
+            }
+            group.entries.push(entry);
+        }
+        return groups;
+    }
+
+    private async loadBridgeContext(domainId: string, requestedTid?: string, checkedDocIds?: number[]) {
+        const [rawTrainings, targetDomains] = await Promise.all([
+            TrainingModel.getMulti(domainId, {}).toArray(),
+            this.loadEligibleTargetDomains(domainId),
+        ]);
+
+        const trainings = rawTrainings.map((t: any) => ({
+            id: t.docId.toHexString(),
+            title: t.title,
+            problemCount: TrainingModel.getPids(t.dag || []).length,
+            raw: t,
+        }));
+
+        let selected = trainings[0] ?? null;
+        if (requestedTid) {
+            const matched = trainings.find((t) => t.id === requestedTid);
+            if (matched) selected = matched;
+        }
+
+        let problemEntries: Array<TrainingProblemEntry & { checked: boolean }> = [];
+        if (selected) {
+            const pids = TrainingModel.getPids(selected.raw.dag || [])
+                .map((x: any) => (typeof x === 'number' ? x : Number.parseInt(String(x), 10)))
+                .filter((x: number) => Number.isSafeInteger(x) && x > 0);
+            const pdict = pids.length > 0 ? await ProblemModel.getList(domainId, pids, true, false) : {};
+            const summaryMap: Record<number, ProblemSummary> = {};
+            for (const [k, v] of Object.entries(pdict)) {
+                summaryMap[Number(k)] = this.toProblemSummary(v);
+            }
+            const checkedSet = checkedDocIds ? new Set(checkedDocIds) : null;
+            problemEntries = extractTrainingProblemEntries(selected.raw.dag || [], summaryMap).map((entry) => ({
+                ...entry,
+                checked: checkedSet ? checkedSet.has(entry.docId) : true,
+            }));
+        }
+
+        const chapterGroups = this.groupEntriesByChapter(problemEntries);
+        return { trainings, selected, problemEntries, chapterGroups, targetDomains };
+    }
+
+    private buildDefaultTimes() {
+        const tz = this.user.timeZone || 'Asia/Shanghai';
+        const begin = moment().tz(tz).add(1, 'hour').startOf('hour');
+        const end = begin.clone().add(7, 'days').hour(23).minute(59);
+        return {
+            beginAtDate: begin.format('YYYY-MM-DD'),
+            beginAtTime: begin.format('HH:mm'),
+            endAtDate: end.format('YYYY-MM-DD'),
+            endAtTime: end.format('HH:mm'),
+        };
+    }
+
+    async get({ domainId }: { domainId: string }) {
+        const queryTid = typeof this.request?.query?.tid === 'string' ? this.request.query.tid.trim() : '';
+        const rawTargetType = typeof this.request?.query?.targetType === 'string'
+            ? this.request.query.targetType.trim().toLowerCase()
+            : '';
+        const targetType = rawTargetType === 'homework' ? 'homework' : 'contest';
+        const titleSuffix = targetType === 'homework' ? '作业' : '测验';
+        const { trainings, selected, problemEntries, chapterGroups, targetDomains } = await this.loadBridgeContext(domainId, queryTid);
+        const times = this.buildDefaultTimes();
+
+        this.response.template = 'sitoj_training_bridge.html';
+        this.response.body = {
+            domain: this.domain,
+            trainings: trainings.map(({ id, title, problemCount }) => ({ id, title, problemCount })),
+            selectedTid: selected?.id || '',
+            problemEntries,
+            chapterGroups,
+            targetDomains,
+            form: {
+                targetDomainId: domainId,
+                targetType,
+                rule: 'acm',
+                title: selected ? `${selected.title} - ${titleSuffix}` : '',
+                content: '',
+                beginAtDate: times.beginAtDate,
+                beginAtTime: times.beginAtTime,
+                durationHours: '2',
+                endAtDate: times.endAtDate,
+                endAtTime: times.endAtTime,
+                hideProblems: true,
+            },
+            createdEvent: null,
+            errorMessage: '',
+        };
+    }
+
+    async post(args: RequestPayload) {
+        const domainId = this.domain?._id ?? args.domainId ?? 'system';
+        const payload = extractPayload(this, args);
+        const requestedTid = typeof payload.tid === 'string' ? payload.tid.trim() : '';
+        const rawSelected = Array.isArray(payload.selectedDocIds)
+            ? payload.selectedDocIds.map((x) => String(x))
+            : (payload.selectedDocIds ? [String(payload.selectedDocIds)] : []);
+        const selectedDocIdsParsed = rawSelected
+            .map((x) => Number.parseInt(x, 10))
+            .filter((x) => Number.isSafeInteger(x) && x > 0);
+        const hideProblems = payload.hideProblems === '1'
+            || payload.hideProblems === 'on'
+            || payload.hideProblems === true;
+
+        const formView = {
+            targetDomainId: typeof payload.targetDomainId === 'string' ? payload.targetDomainId.trim() : domainId,
+            targetType: typeof payload.targetType === 'string' ? payload.targetType : 'contest',
+            rule: typeof payload.rule === 'string' ? payload.rule : 'acm',
+            title: typeof payload.title === 'string' ? payload.title : '',
+            content: typeof payload.content === 'string' ? payload.content : '',
+            beginAtDate: typeof payload.beginAtDate === 'string' ? payload.beginAtDate : '',
+            beginAtTime: typeof payload.beginAtTime === 'string' ? payload.beginAtTime : '',
+            durationHours: typeof payload.durationHours === 'string' || typeof payload.durationHours === 'number'
+                ? String(payload.durationHours)
+                : '2',
+            endAtDate: typeof payload.endAtDate === 'string' ? payload.endAtDate : '',
+            endAtTime: typeof payload.endAtTime === 'string' ? payload.endAtTime : '',
+            hideProblems,
+        };
+
+        const ctxData = await this.loadBridgeContext(domainId, requestedTid, selectedDocIdsParsed);
+        const renderError = (errorMessage: string) => {
+            this.response.template = 'sitoj_training_bridge.html';
+            this.response.body = {
+                domain: this.domain,
+                trainings: ctxData.trainings.map(({ id, title, problemCount }) => ({ id, title, problemCount })),
+                selectedTid: ctxData.selected?.id || requestedTid,
+                problemEntries: ctxData.problemEntries,
+                chapterGroups: ctxData.chapterGroups,
+                targetDomains: ctxData.targetDomains,
+                form: formView,
+                createdEvent: null,
+                errorMessage,
+            };
+        };
+
+        const validated = validateBridgeForm({
+            tid: requestedTid,
+            selectedDocIds: rawSelected,
+            targetDomainId: formView.targetDomainId,
+            targetType: formView.targetType,
+            rule: formView.rule,
+            title: formView.title,
+            content: formView.content,
+            beginAtDate: formView.beginAtDate,
+            beginAtTime: formView.beginAtTime,
+            durationHours: formView.durationHours,
+            endAtDate: formView.endAtDate,
+            endAtTime: formView.endAtTime,
+            hideProblems,
+        });
+        if (!validated.ok) {
+            renderError(validated.error);
+            return;
+        }
+
+        const data = validated.data;
+        if (!ObjectId.isValid(data.tid)) {
+            renderError('源题单 ID 无效。');
+            return;
+        }
+
+        try {
+            const targetDomain = await DomainModel.get(data.targetDomainId);
+            if (!targetDomain) {
+                renderError(`目标团队「${data.targetDomainId}」不存在。`);
+                return;
+            }
+            const targetUser = await UserModel.getById(data.targetDomainId, this.user._id);
+            if (!targetUser) {
+                renderError('无法校验目标团队权限。');
+                return;
+            }
+
+            if (data.targetType === 'contest' && !targetUser.hasPerm(PERM.PERM_CREATE_CONTEST)) {
+                renderError(`你在目标团队「${targetDomain.name}」没有创建比赛的权限。`);
+                return;
+            }
+            if (data.targetType === 'homework' && !targetUser.hasPerm(PERM.PERM_CREATE_HOMEWORK)) {
+                renderError(`你在目标团队「${targetDomain.name}」没有创建作业的权限。`);
+                return;
+            }
+
+            const sameDomain = domainId.toLowerCase() === data.targetDomainId.toLowerCase();
+            if (!sameDomain && !targetUser.hasPerm(PERM.PERM_CREATE_PROBLEM)) {
+                renderError(`跨团队创建需要你在目标团队「${targetDomain.name}」拥有创建题目权限。`);
+                return;
+            }
+
+            const selectedMap = await ProblemModel.getList(domainId, data.selectedDocIds, true, false);
+            const selectedProblems: ProblemSummary[] = data.selectedDocIds
+                .map((id) => selectedMap[id])
+                .filter(Boolean)
+                .map((doc) => this.toProblemSummary(doc));
+
+            if (selectedProblems.length === 0) {
+                renderError('未找到所选题目，请刷新页面后重试。');
+                return;
+            }
+
+            let existingTargetProblems: ProblemSummary[] = [];
+            if (!sameDomain) {
+                const originDomainIds = Array.from(new Set(
+                    selectedProblems.map((p) => p.reference?.domainId ?? domainId),
+                ));
+                const refDocs = await ProblemModel.getMulti(data.targetDomainId, {
+                    'reference.domainId': { $in: originDomainIds },
+                } as any).toArray();
+                const directOriginIds = selectedProblems
+                    .filter((p) => (p.reference?.domainId ?? domainId).toLowerCase() === data.targetDomainId.toLowerCase())
+                    .map((p) => p.reference?.pid ?? p.docId);
+                const directDocs = directOriginIds.length > 0
+                    ? Object.values(await ProblemModel.getList(data.targetDomainId, directOriginIds, true, false))
+                    : [];
+                existingTargetProblems = [...refDocs, ...directDocs].map((doc) => this.toProblemSummary(doc));
+            }
+
+            const actions = planProblemTransfer({
+                sourceDomainId: domainId,
+                targetDomainId: data.targetDomainId,
+                selectedProblems,
+                existingTargetProblems,
+                hideProblems: data.hideProblems,
+            });
+
+            // 预检查所有需要跨团队引用的源团队 share 策略，失败则提前中止，避免部分复制。
+            const originDomainCache = new Map<string, any>();
+            for (const act of actions) {
+                if (act.action !== 'copy_from_origin') continue;
+                let originDoc = originDomainCache.get(act.originDomainId);
+                if (!originDoc) {
+                    originDoc = await DomainModel.get(act.originDomainId);
+                    originDomainCache.set(act.originDomainId, originDoc);
+                }
+                if (!originDoc) {
+                    renderError(`题目「${act.title}」的原始来源团队「${act.originDomainId}」不存在。`);
+                    return;
+                }
+                const isCurrentSource = act.originDomainId.toLowerCase() === domainId.toLowerCase();
+                const isSourceAdmin = Boolean(this.user.hasPerm(PERM.PERM_EDIT_DOMAIN));
+                if (!isShareAllowed(originDoc.share, data.targetDomainId, isSourceAdmin, isCurrentSource)) {
+                    renderError(`源团队「${originDoc.name || originDoc._id}」尚未允许将题目引入到「${targetDomain.name}」。请先在该源团队资料中配置“允许引用的团队”。`);
+                    return;
+                }
+            }
+
+            const canEditTargetProblem = Boolean(targetUser.hasPerm(PERM.PERM_EDIT_PROBLEM));
+            const targetPids: number[] = [];
+            const mappings: Array<{
+                sourceDisplayPid: string;
+                title: string;
+                targetDisplayPid: string;
+                statusLabel: string;
+                hidden: boolean;
+            }> = [];
+
+            for (const act of actions) {
+                if (act.action === 'reuse_same_domain') {
+                    if (act.shouldHide && canEditTargetProblem) {
+                        await ProblemModel.edit(data.targetDomainId, act.targetDocId, { hidden: true });
+                    }
+                    targetPids.push(act.targetDocId);
+                    mappings.push({
+                        sourceDisplayPid: act.sourceDisplayPid,
+                        title: act.title,
+                        targetDisplayPid: act.targetDisplayPid,
+                        statusLabel: '直接复用',
+                        hidden: act.alreadyHidden || (act.shouldHide && canEditTargetProblem),
+                    });
+                } else if (act.action === 'reuse_existing_copy') {
+                    if (act.shouldHide && canEditTargetProblem) {
+                        await ProblemModel.edit(data.targetDomainId, act.targetDocId, { hidden: true });
+                    }
+                    targetPids.push(act.targetDocId);
+                    mappings.push({
+                        sourceDisplayPid: act.sourceDisplayPid,
+                        title: act.title,
+                        targetDisplayPid: act.targetDisplayPid,
+                        statusLabel: '复用已有引用',
+                        hidden: act.alreadyHidden || (act.shouldHide && canEditTargetProblem),
+                    });
+                } else {
+                    const newDocId = await ProblemModel.copy(
+                        act.originDomainId,
+                        act.originDocId,
+                        data.targetDomainId,
+                        undefined,
+                        act.hidden,
+                    );
+                    const newDoc = await ProblemModel.get(data.targetDomainId, newDocId);
+                    targetPids.push(newDocId);
+                    mappings.push({
+                        sourceDisplayPid: act.sourceDisplayPid,
+                        title: act.title,
+                        targetDisplayPid: newDoc?.pid || String(newDocId),
+                        statusLabel: '新引入题目',
+                        hidden: Boolean(newDoc?.hidden ?? act.hidden),
+                    });
+                }
+            }
+
+            const tz = this.user.timeZone || 'Asia/Shanghai';
+            const beginAt = moment.tz(`${data.beginAtDate} ${data.beginAtTime}`, 'YYYY-MM-DD HH:mm', tz);
+            if (!beginAt.isValid()) {
+                renderError('开始时间解析失败，请检查日期和时间格式。');
+                return;
+            }
+
+            let newTid: ObjectId;
+            if (data.targetType === 'homework') {
+                const endAt = moment.tz(`${data.endAtDate} ${data.endAtTime}`, 'YYYY-MM-DD HH:mm', tz);
+                if (!endAt.isValid() || !endAt.isAfter(beginAt)) {
+                    renderError('作业截止时间必须晚于开始时间。');
+                    return;
+                }
+                newTid = await ContestModel.add(
+                    data.targetDomainId,
+                    data.title,
+                    data.content,
+                    this.user._id,
+                    'homework',
+                    beginAt.toDate(),
+                    endAt.toDate(),
+                    targetPids,
+                    false,
+                    {
+                        penaltySince: endAt.toDate(),
+                        penaltyRules: {},
+                        assign: [],
+                    } as any,
+                );
+            } else {
+                const endAt = beginAt.clone().add(Math.round(data.durationHours * 60), 'minutes');
+                newTid = await ContestModel.add(
+                    data.targetDomainId,
+                    data.title,
+                    data.content,
+                    this.user._id,
+                    data.rule,
+                    beginAt.toDate(),
+                    endAt.toDate(),
+                    targetPids,
+                    false,
+                    { assign: [] } as any,
+                );
+            }
+
+            const tidStr = newTid.toHexString();
+            const basePath = data.targetType === 'homework'
+                ? `/d/${data.targetDomainId}/homework/${tidStr}`
+                : `/d/${data.targetDomainId}/contest/${tidStr}`;
+
+            this.response.template = 'sitoj_training_bridge.html';
+            this.response.body = {
+                domain: this.domain,
+                trainings: ctxData.trainings.map(({ id, title, problemCount }) => ({ id, title, problemCount })),
+                selectedTid: ctxData.selected?.id || requestedTid,
+                problemEntries: ctxData.problemEntries,
+                chapterGroups: ctxData.chapterGroups,
+                targetDomains: ctxData.targetDomains,
+                form: formView,
+                createdEvent: {
+                    targetType: data.targetType,
+                    title: data.title,
+                    targetDomainName: targetDomain.name || targetDomain._id,
+                    viewUrl: basePath,
+                    editUrl: `${basePath}/edit`,
+                    mappings,
+                },
+                errorMessage: '',
+            };
+        } catch (err) {
+            renderError(err instanceof Error ? err.message : '创建比赛/作业时发生未知错误');
+        }
+    }
+}
+
 export async function apply(ctx: Context) {
     ctx.Route('sitoj_roster_sync', '/domain/roster-sync', RosterSyncHandler);
     ctx.Route('sitoj_grade_export', '/domain/grade-export', GradeExportHandler);
+    ctx.Route('sitoj_team_wizard', '/team/create', TeamWizardHandler);
+    ctx.Route('sitoj_training_bridge', '/domain/training-to-contest', TrainingBridgeHandler);
 
+    ctx.injectUI(
+        'UserDropdown',
+        'sitoj_team_wizard',
+        { icon: 'add', displayName: 'sitoj_team_wizard' },
+        PRIV.PRIV_CREATE_DOMAIN,
+    );
+    ctx.injectUI(
+        'DomainManage',
+        'sitoj_team_wizard',
+        { family: 'SitOJ Tools', icon: 'add' },
+        PRIV.PRIV_CREATE_DOMAIN,
+    );
+    ctx.injectUI(
+        'DomainManage',
+        'sitoj_training_bridge',
+        { family: 'SitOJ Tools', icon: 'trophy' },
+        PERM.PERM_EDIT_DOMAIN,
+    );
     ctx.injectUI(
         'DomainManage',
         'sitoj_roster_sync',

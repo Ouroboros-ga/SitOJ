@@ -5,41 +5,45 @@
     <h1 class="section__title">{{ domain.name }}：{{ _('sitoj_roster_sync') }}</h1>
   </div>
   <div class="section__body">
-    <p class="typo">{{ _('sitoj_roster_sync_desc') }}</p>
-    <ul>
-      <li>支持列（可带中英文表头或按顺序省略表头）：<code>studentId,name,group,displayName,password</code>（后三列可选）。</li>
-      <li>新建账号需要系统管理员权限（<code>PRIV_EDIT_SYSTEM</code>）；已有账号加入当前域、分配用户组或修改域内显示名仅需域管理权限。</li>
-      <li>示例（课程花名册）：<code>20260001,张三,class1,,</code></li>
-      <li>示例（ICPC 比赛域队长座位表）：<code>20260001,张三,team,A12-图灵打字机,</code></li>
+    <p class="sitoj-page-lead">{{ _('sitoj_roster_sync_desc') }}</p>
+    <ul class="sitoj-meta-note" style="padding-inline-start: 1.2rem; margin-bottom: 1rem;">
+      <li>支持列（可带中英文表头或按顺序省略表头）：<code class="sitoj-code">studentId,name,group,displayName,password</code>（后三列可选）。</li>
+      <li>新建账号需要系统管理员权限（<code class="sitoj-code">PRIV_EDIT_SYSTEM</code>）；已有账号加入当前团队、分配分组或修改团队内显示名仅需团队管理权限。</li>
+      <li>示例（课程花名册）：<code class="sitoj-code">20260001,张三,class1,,</code></li>
+      <li>示例（ICPC 比赛团队队长座位表）：<code class="sitoj-code">20260001,张三,team,A12-图灵打字机,</code></li>
     </ul>
 
     {% if errorMessage %}
-    <div style="margin: 12px 0; padding: 10px 14px; border-left: 4px solid #d9534f; background: #fdf2f2; color: #a94442;">
-      {{ errorMessage }}
+    <div class="sitoj-callout sitoj-callout--error sitoj-mb-md" role="alert">
+      <div class="sitoj-callout__content">{{ errorMessage }}</div>
     </div>
     {% endif %}
 
     {% if result %}
-    <div style="margin: 12px 0; padding: 12px 16px; border-left: 4px solid #2e7d32; background: #f1f8e9; color: #1b5e20;">
-      <strong>同步完成：</strong>
-      新建账号 <strong>{{ result.created }}</strong> 人，
-      已有账号加域/更新 <strong>{{ result.syncedExisting }}</strong> 人
-      {% if result.updatedGroups.length %}
-      ，更新用户组：<code>{{ result.updatedGroups.join(', ') }}</code>
-      {% endif %}。
-      {% if result.createdCredentials.length %}
-      <div style="margin-top: 8px;">
-        <button type="button" id="sitoj-download-creds" class="rounded primary button">下载新建账号初始密码 CSV</button>
+    <div class="sitoj-receipt" role="status">
+      <div class="sitoj-receipt__head">
+        <strong class="sitoj-receipt__title">花名册同步完成</strong>
+        <div class="sitoj-summary-pills">
+          <span class="sitoj-badge sitoj-badge--primary">新建账号 {{ result.created }} 人</span>
+          <span class="sitoj-badge sitoj-badge--success">已有加入/更新 {{ result.syncedExisting }} 人</span>
+          {% if result.updatedGroups.length %}
+          <span class="sitoj-badge sitoj-badge--neutral">分组：{{ result.updatedGroups.join(', ') }}</span>
+          {% endif %}
+        </div>
       </div>
-      <textarea id="sitoj-creds-csv" style="display: none;">{{ result.createdCredentialsCsv }}</textarea>
+      {% if result.createdCredentials.length %}
+      <div class="sitoj-receipt__actions">
+        <button type="button" id="sitoj-download-creds" class="sitoj-btn sitoj-btn--primary">下载新建账号初始密码 CSV</button>
+      </div>
+      <textarea id="sitoj-creds-csv" class="sitoj-hidden">{{ result.createdCredentialsCsv }}</textarea>
       {% endif %}
     </div>
     {% endif %}
 
-    <div id="sitoj-dropzone" style="border: 2px dashed #90a4ae; border-radius: 6px; padding: 18px; text-align: center; margin: 14px 0; cursor: pointer; background: #fafbfc;">
+    <div id="sitoj-dropzone" class="sitoj-dropzone">
       <div><strong>拖拽 UTF-8 CSV 文件到此区域</strong>，或点击选择本地文件</div>
-      <div style="margin-top: 6px; font-size: 12px; color: #607d8b;" id="sitoj-file-hint">支持 .csv / .txt（也可直接在下方文本框粘贴 CSV 或 Excel 制表符内容）</div>
-      <input type="file" id="sitoj-csv-file" accept=".csv,.txt,text/csv,text/plain" style="display: none;">
+      <div class="sitoj-dropzone__hint" id="sitoj-file-hint">支持 .csv / .txt（也可直接在下方文本框粘贴 CSV 或 Excel 制表符内容）</div>
+      <input type="file" id="sitoj-csv-file" accept=".csv,.txt,text/csv,text/plain" class="sitoj-hidden">
     </div>
 
     <form method="post" id="sitoj-roster-form" data-sitoj-submit="native">
@@ -59,13 +63,13 @@
           <div id="sitoj-pwd-error" class="sitoj-field-error" hidden></div>
         </div>
       </div>
-      <div style="margin-top: 14px; display: flex; gap: 10px; align-items: center;">
-        <button type="submit" name="action" value="preview" class="rounded primary button">预览（Dry-run）</button>
+      <div class="sitoj-action-row">
+        <button type="submit" name="action" value="preview" class="sitoj-btn sitoj-btn--primary">预览（Dry-run）</button>
         {% if plan and plan.canExecute %}
-        <button type="submit" name="action" value="execute" class="rounded button" style="background: #2e7d32; color: #fff;">确认执行同步</button>
+        <button type="submit" name="action" value="execute" class="sitoj-btn sitoj-btn--success">确认执行同步</button>
         {% endif %}
         {% if not canCreateSystemUser %}
-        <span style="font-size: 12px; color: #78909c;">当前身份仅具域管理权限，仅支持同步已有账号；新账号需系统管理员创建。</span>
+        <span class="sitoj-field-hint" style="margin: 0;">当前身份仅具团队管理权限，仅支持同步已有账号；新账号需系统管理员创建。</span>
         {% endif %}
       </div>
     </form>
@@ -74,8 +78,14 @@
 
 {% if plan %}
 <div class="section">
-  <div class="section__header">
-    <h2 class="section__title">预览结果（总计 {{ plan.summary.total }} 行：新建 {{ plan.summary.toCreate }} / 已有加域 {{ plan.summary.toSyncExisting }} / 权限拦截 {{ plan.summary.blockedPermission }} / 错误 {{ plan.summary.errors }}）</h2>
+  <div class="section__header" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;">
+    <h2 class="section__title">预览结果（总计 {{ plan.summary.total }} 行）</h2>
+    <div class="sitoj-summary-pills">
+      <span class="sitoj-badge sitoj-badge--primary">新建 {{ plan.summary.toCreate }}</span>
+      <span class="sitoj-badge sitoj-badge--success">已有加入 {{ plan.summary.toSyncExisting }}</span>
+      <span class="sitoj-badge sitoj-badge--warning">权限拦截 {{ plan.summary.blockedPermission }}</span>
+      <span class="sitoj-badge sitoj-badge--error">错误 {{ plan.summary.errors }}</span>
+    </div>
   </div>
   <div class="section__body no-padding">
     <table class="data-table">
@@ -84,8 +94,8 @@
           <th>行号</th>
           <th>学号</th>
           <th>姓名</th>
-          <th>用户组</th>
-          <th>目标域内显示名</th>
+          <th>分组</th>
+          <th>目标团队内显示名</th>
           <th>动作</th>
           <th>说明</th>
         </tr>
@@ -94,19 +104,19 @@
         {% for item in plan.items %}
         <tr>
           <td>{{ item.line }}</td>
-          <td><code>{{ item.studentId }}</code></td>
+          <td><code class="sitoj-code">{{ item.studentId }}</code></td>
           <td>{{ item.name }}</td>
           <td>{{ item.group }}</td>
           <td>{{ item.targetDisplayName }}</td>
           <td>
             {% if item.action == 'create_and_sync' %}
-              <span style="color: var(--sitoj-primary, #3A4998); font-weight: 600;">新建账号并加域</span>
+              <span class="sitoj-badge sitoj-badge--primary">新建账号并加入团队</span>
             {% elif item.action == 'sync_existing' %}
-              <span style="color: #2e7d32; font-weight: 600;">已有账号加域</span>
+              <span class="sitoj-badge sitoj-badge--success">已有账号加入团队</span>
             {% elif item.action == 'blocked_permission' %}
-              <span style="color: #ef6c00; font-weight: 600;">权限不足</span>
+              <span class="sitoj-badge sitoj-badge--warning">权限不足</span>
             {% else %}
-              <span style="color: #c62828; font-weight: 600;">错误</span>
+              <span class="sitoj-badge sitoj-badge--error">错误</span>
             {% endif %}
           </td>
           <td>
@@ -289,17 +299,14 @@
     dropzone.addEventListener('click', function () { fileInput.click(); });
     dropzone.addEventListener('dragover', function (ev) {
       ev.preventDefault();
-      dropzone.style.borderColor = 'var(--sitoj-primary, #3A4998)';
-      dropzone.style.background = 'var(--sitoj-primary-soft, #EEF1FA)';
+      dropzone.classList.add('is-dragover');
     });
     dropzone.addEventListener('dragleave', function () {
-      dropzone.style.borderColor = '#90a4ae';
-      dropzone.style.background = '#fafbfc';
+      dropzone.classList.remove('is-dragover');
     });
     dropzone.addEventListener('drop', function (ev) {
       ev.preventDefault();
-      dropzone.style.borderColor = '#90a4ae';
-      dropzone.style.background = '#fafbfc';
+      dropzone.classList.remove('is-dragover');
       if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
         loadFile(ev.dataTransfer.files[0]);
       }

@@ -1,5 +1,9 @@
 SitOJ Tools: SitOJ Tools
 sitoj_roster_sync: Roster Sync
-sitoj_grade_export: Grade Export
-sitoj_roster_sync_desc: Drag and drop UTF-8 CSV to preview and sync new accounts, domain membership, and contest display names.
-sitoj_grade_export_desc: Select homework and contests in this domain to export weighted summary grades as Excel-friendly CSV.
+sitoj_grade_export: Course Grade Export
+sitoj_team_wizard: Quick Create Team
+sitoj_training_bridge: Training to Contest/Homework
+sitoj_roster_sync_desc: Drag and drop a UTF-8 CSV to preview and sync new accounts, team membership, and contest display names.
+sitoj_grade_export_desc: Select homework and contests in this team, configure weights and group filter, and download an Excel-friendly CSV.
+sitoj_team_wizard_desc: Choose a course, team/setter, or public preset to create a team with permissions and invite code configured automatically.
+sitoj_training_bridge_desc: Pick problems from a training plan in this team to create a contest or homework in the same or another team with optional hiding.

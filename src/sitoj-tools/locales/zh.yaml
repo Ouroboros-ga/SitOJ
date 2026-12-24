@@ -1,5 +1,9 @@
 SitOJ Tools: 教务工具
 sitoj_roster_sync: 花名册同步
 sitoj_grade_export: 课程总成绩汇总
-sitoj_roster_sync_desc: 拖拽上传 UTF-8 CSV，预览后一键同步新生建号、老生加域与比赛域座位显示名。
-sitoj_grade_export_desc: 勾选当前域内作业与比赛，按权重与用户组汇总导出 Excel 兼容成绩单。
+sitoj_team_wizard: 一键创建团队
+sitoj_training_bridge: 题单转比赛/作业
+sitoj_roster_sync_desc: 拖拽上传 UTF-8 CSV，预览后一键同步新生建号、老生加入团队与比赛团队座位显示名。
+sitoj_grade_export_desc: 勾选当前团队内作业与比赛，按权重与分组汇总导出 Excel 兼容成绩单。
+sitoj_team_wizard_desc: 选择课程教学、集训/出题或公开场景预设，一键完成团队创建、私有权限与邀请码配置。
+sitoj_training_bridge_desc: 从当前团队题单勾选题目，一键在本团队或跨团队创建比赛/作业，并自动处理引用与赛前隐藏防泄题。

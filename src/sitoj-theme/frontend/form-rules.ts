@@ -75,11 +75,11 @@ const FIELD_LABELS: Record<string, string> = {
     assign: '指定用户/用户组',
     code: '邀请码/代码',
     langs: '语言限制',
-    id: '域 ID',
+    id: '团队 ID',
     name: '名称',
-    bulletin: '公告',
+    bulletin: '团队公告',
     pin: '置顶权重',
-    dag: '训练计划 JSON',
+    dag: '题单章节 JSON',
     uname: '用户名',
     mail: '邮箱',
     password: '密码',
@@ -100,7 +100,7 @@ const HYDRO_ERROR_FALLBACKS: Record<string, string> = {
     InvalidPasswordError: '密码错误，请重新输入。',
     VerifyPasswordError: '两次输入的密码不一致，请重新确认。',
     UserAlreadyExistError: '该邮箱或用户名已被注册。',
-    DomainAlreadyExistError: '该域 ID 已存在，请更换其他 ID。',
+    DomainAlreadyExistError: '该团队 ID 已存在，请更换其他 ID。',
     ProblemAlreadyExistError: '该题号已存在，请更换其他题号。',
     ProblemNotFoundError: '指定的题目不存在或无权访问，请检查题号列表。',
     ContestNotFoundError: '指定的比赛或作业不存在。',
@@ -169,16 +169,16 @@ export function validatePassword(val: string): string | null {
 
 export function validateDomainId(val: string): string | null {
     const trimmed = val.trim();
-    if (!trimmed) return '请填写域 ID。';
-    if (val !== trimmed) return '域 ID 首尾不能包含空格。';
+    if (!trimmed) return '请填写团队 ID。';
+    if (val !== trimmed) return '团队 ID 首尾不能包含空格。';
     if (trimmed.length < 4 || trimmed.length > 32) {
-        return '域 ID 长度需为 4~32 个字符。';
+        return '团队 ID 长度需为 4~32 个字符。';
     }
     if (!/^[a-zA-Z]/.test(trimmed)) {
-        return '域 ID 必须以英文字母开头，不能以数字或下划线开头。';
+        return '团队 ID 必须以英文字母开头，不能以数字或下划线开头。';
     }
     if (!DOMAIN_ID_RE.test(trimmed)) {
-        return '域 ID 仅支持英文字母、数字和下划线（A-Z、a-z、0-9、_）。';
+        return '团队 ID 仅支持英文字母、数字和下划线（A-Z、a-z、0-9、_）。';
     }
     return null;
 }
@@ -330,16 +330,16 @@ export function validateJsonText(val: string): string | null {
 
 export function validateTrainingDag(val: string): string | null {
     const trimmed = val.trim();
-    if (!trimmed) return '请填写训练计划（JSON）。';
+    if (!trimmed) return '请填写题单章节（JSON）。';
     let parsed: unknown;
     try {
         parsed = JSON.parse(trimmed);
     } catch (err) {
         const detail = err instanceof Error ? err.message : '语法错误';
-        return `训练计划 JSON 格式错误：${detail}`;
+        return `题单章节 JSON 格式错误：${detail}`;
     }
     if (!Array.isArray(parsed) || parsed.length === 0) {
-        return '训练计划必须是非空的 JSON 数组。';
+        return '题单章节必须是非空的 JSON 数组。';
     }
     let totalPids = 0;
     for (const node of parsed) {
@@ -348,7 +348,7 @@ export function validateTrainingDag(val: string): string | null {
         }
     }
     if (totalPids === 0) {
-        return '请至少在训练计划中指定一道题目（pids 不能为空）。';
+        return '请至少在题单章节中指定一道题目（pids 不能为空）。';
     }
     return null;
 }
@@ -554,17 +554,17 @@ export function validateFormFields(ctx: FormValidationContext): FormValidationIs
     } else if (page === 'domain_create') {
         if (hasField('id')) add('id', validateDomainId(valOf('id')));
         if (hasField('name')) add('name', validateTitle(valOf('name')));
-        if (hasField('bulletin')) add('bulletin', validateContent(valOf('bulletin'), 65535, '域公告'));
+        if (hasField('bulletin')) add('bulletin', validateContent(valOf('bulletin'), 65535, '团队公告'));
     } else if (page === 'training_create' || page === 'training_edit') {
         if (hasField('title')) add('title', validateTitle(valOf('title')));
         if (hasField('pin') && valOf('pin').trim()) {
             add('pin', validateUnsignedInt(valOf('pin')));
         }
         if (hasField('content')) {
-            add('content', validateContent(valOf('content'), 500, '训练简介'));
+            add('content', validateContent(valOf('content'), 500, '题单简介'));
         }
         if (hasField('description')) {
-            add('description', validateContent(valOf('description'), 65535, '训练描述'));
+            add('description', validateContent(valOf('description'), 65535, '题单描述'));
         }
         if (hasField('dag')) {
             add('dag', validateTrainingDag(valOf('dag')));

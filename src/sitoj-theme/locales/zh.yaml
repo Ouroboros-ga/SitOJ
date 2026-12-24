@@ -1,0 +1,97 @@
+'{0} is a moderator of this domain.': '{0}是这个团队的管理者之一。'
+'Role {1} already exists in domain {0}.': '团队 {0} 中已存在角色 {1}。'
+'The domain owner:': 团队所有者：
+All Training Plans: 所有题单
+Allowed langs: 团队内允许使用的提交语言
+Any user is allowed to join this domain with an invitation code: 任意用户都可以通过邀请码加入此团队
+Any user is allowed to join this domain: 任意用户都可以加入此团队
+By clicking the button, you will become a member of the domain {0}.: 点击按钮，您将成为团队 {0} 的成员。
+'Confirm deleting this domain? This action cannot be undone.': '确认删除此团队？此操作无法撤销。'
+Copy Problem: 引入题目到团队
+Copy Problems: 引入题目到团队
+Copy Selected: 引入选中题目到团队
+Create Domain: 创建团队
+Create Training Plan: 创建题单
+Create training plans: 创建题单
+current domain: 当前团队
+Delete Domain: 删除团队
+Destination Domain: 目标团队
+Domain {0} already exists.: 团队 {0} 已经存在。
+Domain {0} is bulit-in and cannot be modified.: 团队 {0} 为内置，不可修改。
+Domain {0} not found.: 团队 {0} 不存在。
+Domain ID: 团队 ID
+Domain Settings: 团队设置
+domain_create: 创建团队
+domain_dashboard: 团队管理
+domain_edit: 编辑团队资料
+domain_join_applications: 加入团队设置
+domain_join: 加入团队
+domain: 团队
+Domain: 团队
+Edit description of this domain: 修改此团队描述
+Edit domain settings: 编辑团队设置
+Edit Domain: 编辑团队
+Edit own training plans: 修改自己的题单
+Edit training plans: 修改题单
+Enroll Training: 参加题单
+Failed to join the domain. You are already a member.: 加入团队失败，您已是该团队的成员。
+Have ALL PERMISSIONS in this domain: 在此团队中拥有全部权限
+home_domain_account: 当前团队的设置
+home_domain_create: 创建团队
+home_domain: 我的团队
+In following training plans: 在下列题单中
+Join Domain to Create a Discussion: 加入团队后创建讨论
+Join Domain to Submit: 加入团队后递交
+Join Domain: 加入团队
+Login to join training plan: 登录以参加题单
+manage_join_applications: 加入团队设置
+My Domains: 我的团队
+New Training Plan: 新题单
+No user is allowed to join this domain: 没有用户可以自助加入此团队
+page.training_detail.invalid_when_not_enrolled: 未参加题单时您不能查看题目详情。
+page.training_detail.see_other_user_detail: 您正在查看用户 {0} 的题单详情。
+perm_training: 题单
+Pin training plans: 置顶题单
+Selected users have been removed from the domain.: 所选用户已从此团队中移除。
+setting_domain: 团队设置
+'Share problem with domain (* for any)': '允许引用该团队题目的团队（* 表示所有团队均允许）'
+Sorry, there are no training plans.: 目前没有题单。
+Sorry, there are no users in this domain.: 对不起，此团队中没有用户。
+Some problems in the training are missing or you do not have permission to view them.: 题单中某些题目缺失或您没有权限查看。
+The group to join when user joining the domain.: 加入团队时自动加入的分组。
+The invitation code to enter to successfully join the domain. You can only use letters and numbers in the code and it should not be longer than 64 characters.: 加入此团队的邀请码。您只能使用字母和数字，并且不能长于 64 个字符。
+The link is either invalid or expired.: 加入团队链接无效或已过期。
+The role to assign when user joining the domain.: 用户加入此团队时分配的角色。
+The user is already a member of the domain.: 该用户已是团队的成员。
+Their account will not be deleted and they will be with the guest role until they re-join the domain.: 他们的账号不会被删除，并且之后将以访客身份访问，直到他们重新加入团队。
+'To join the domain, users can click the "Join Domain" button on "My Domain" page.': '要加入团队，用户可以点击“我的团队”页面中的“加入团队”按钮。'
+Training requirement is not satisfied.: 不满足题单前置条件。
+training_create: 创建题单
+training_detail: 题单详情
+training_edit: 编辑题单
+training_files: 题单文件
+training_main: 题单
+Training: 题单
+Trainings per page: 每页展示的题单数量
+User can join this domain by visiting the following URL: 用户可以访问此链接来加入此团队
+User will no longer be allowed to join the domain after expiration.: 过期后，用户将不能加入此团队。
+Users will have to manually join the domain first before selected roles can be applied.: 用户需要先手动加入团队才能应用此角色分配。
+Users with those roles will be removed from the domain.: 拥有这些角色的用户将从此团队中移除。
+Valid for registered users who are not members of the domain: 对团队外注册用户有效
+View domain user private info: 显示团队中用户的私有信息
+View Owned Training Plans: 查看自己的题单
+View this domain: 查看此团队
+View training plans: 查看题单
+View Training: 查看题单
+'What is domain?': 什么是团队？
+"What's domain?": 什么是团队？
+With this feature, you can copy problems that you can view from a domain to some other domain. Their title, content, tags and categories will be copied. However, their test data are not copied directly.: 您可以通过这个功能将某团队下您能查看的题目引入到其他团队中，题目的标题、描述、标签与分类将被复制过来。但是测试数据不会被直接复制。
+You are banned by the domain moderator.: 您被该团队的管理员封禁。
+You can create your own training plans and share them with others.: 您可以创建您自己的题单并且与他人分享。
+You cannot visit this domain.: 您不能访问此团队。
+You don't have the required permission ({0}) in this domain.: 您在该团队中无相应权限 ({0})。
+You don't own any domain and don't have privilege to create domain.: 您不拥有任何团队也没有创建团队的权限。
+You have been kicked from domain {0} by {1}.: 您已被 {1} 从团队 {0} 中移除。
+You have permission to create problems for this domain.: 您有权限为此团队创建题目。
+You have uncompleted domain creation operation. You can click "Continue" to finish the creation.: 您有未完成的创建团队操作。您可以点击“继续”来完成创建。
+You need to enter the invitation code to join the domain.: 您需要输入邀请码来加入此团队。

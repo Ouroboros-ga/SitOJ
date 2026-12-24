@@ -1,5 +1,6 @@
 import './sitoj-theme.css';
 import { initSitOjFormGuard } from './sitoj-form-guard';
+import { initSitOjUxHelper } from './sitoj-ux-helper';
 
 const SITOJ_THEME_COLOR = '#3A4998';
 const SITOJ_BRAND_TEXT = 'SitOJ';
@@ -56,6 +57,7 @@ export function initSitOjBranding(): void {
 function initSitOjFrontend(): void {
     initSitOjBranding();
     initSitOjFormGuard();
+    initSitOjUxHelper();
 }
 
 if (typeof document !== 'undefined') {
