@@ -24,15 +24,16 @@
 - [05 - SitOJ 开发文档与本地联调指南](./docs/05-dev-guide.md)
 - [06 - SitOJ 正式上线可用开发工作内容计划](./docs/06-launch-plan.md)
 - [07 - SitOJ 前端渐进式重构架构方案（Arco Design + 洛谷风）](./docs/07-sitoj-ui-refactor-plan.md)
+- [08 - SitOJ 服务正式发布、监控与回滚运维规范](./docs/08-release-process.md)
 
 ## 后台插件与前端主题
 
 - 校徽品牌与主题插件：[src/sitoj-theme/](./src/sitoj-theme/README.md)（绍兴理工学院校徽图标与 `#3A4998` 主色调主题覆盖）
-- 后台教务插件：[src/sitoj-tools/](./src/sitoj-tools/README.md)（路由：`/domain/roster-sync`、`/domain/grade-export`）
-- 本地单元测试（需 Node.js >= 22，无第三方依赖）：
+- 后台教务插件：[src/sitoj-tools/](./src/sitoj-tools/README.md)（路由：`/domain/roster-sync`、`/domain/grade-export`、`/team/create`、`/domain/training-to-contest`）
+- 统一发布前质量门禁与全量单元测试（需 Node.js >= 22，无第三方依赖）：
 
 ```bash
-node --import ./tests/ts-resolve-hook.mjs --test tests/sitoj-tools/csv.test.ts tests/sitoj-tools/roster.test.ts tests/sitoj-tools/grade.test.ts tests/sitoj-theme/theme.test.ts tests/sitoj-theme/form-guard.test.ts
+node scripts/verify-release.mjs
 ```
 
 ## 目录约定
@@ -43,7 +44,7 @@ node --import ./tests/ts-resolve-hook.mjs --test tests/sitoj-tools/csv.test.ts t
 | `deploy/` | Nginx 反向代理与 `systemd` 判题资源限额部署配置模板 |
 | `src/` | Hydro 原生插件（`sitoj-theme` 校徽与主题、`sitoj-tools` 教务工具、未来 CAS 认证插件） |
 | `tests/` | 自动化测试 |
-| `scripts/` | 构建、部署与运维脚本（含备份脚本） |
+| `scripts/` | 发布门禁、自动化发布/回滚、探活、备份恢复与内容初始化脚本 |
 
 ## 开发约定
 

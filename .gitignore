@@ -13,8 +13,12 @@ desktop.ini
 .env
 .env.*
 !.env.example
+deploy/sitoj-release.env
+!deploy/sitoj-release.env.example
 *.pem
 *.key
+*.archive.gz
+*.tar.gz
 
 # --- Node.js ---
 node_modules/
@@ -49,5 +53,6 @@ out/
 
 # --- Local scratch ---
 .cache/
+.tmp/
 tmp/
 .temp/

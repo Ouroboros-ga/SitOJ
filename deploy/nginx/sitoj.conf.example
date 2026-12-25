@@ -16,6 +16,14 @@ server {
     # 若学校内网已分配固定域名，可将下划线 _ 替换为 oj.example.edu.cn
     server_name _;
 
+    # 隐藏 Nginx 版本号，减少信息泄露
+    server_tokens off;
+
+    # 基础安全响应头
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
     # 允许上传较大的测试数据包与题包
     client_max_body_size 256m;
 
@@ -43,6 +51,7 @@ server {
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
+        proxy_connect_timeout 15s;
         proxy_read_timeout 300s;
         proxy_send_timeout 300s;
     }
@@ -52,11 +61,13 @@ server {
 # 二期预留：443 HTTPS 配置示例（需校内域名与 TLS 证书就绪后启用）
 # 若采用「校方统一反代」或「Cloudflare Tunnel / 公网 VPS frp（在远端终结 TLS）」，
 # 本机可继续保持上述 80 端口监听（配合调整 X-Forwarded-Proto），无需启用本段。
+# 注：Ubuntu 24.04 / Nginx 1.25.1+ 建议改为：listen 443 ssl; http2 on;
 # ======================================================================
 # server {
 #     listen 80;
 #     listen [::]:80;
 #     server_name oj.example.edu.cn;
+#     server_tokens off;
 #     return 301 https://$host$request_uri;
 # }
 #
@@ -64,6 +75,11 @@ server {
 #     listen 443 ssl http2;
 #     listen [::]:443 ssl http2;
 #     server_name oj.example.edu.cn;
+#     server_tokens off;
+#
+#     add_header X-Content-Type-Options "nosniff" always;
+#     add_header X-Frame-Options "SAMEORIGIN" always;
+#     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 #
 #     # TLS 证书占位路径（请替换为校内签发证书或 Let's Encrypt 实际路径）
 #     ssl_certificate     /etc/nginx/ssl/oj.example.edu.cn.fullchain.pem;
@@ -90,6 +106,7 @@ server {
 #         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
 #         proxy_set_header X-Forwarded-Proto $scheme;
 #
+#         proxy_connect_timeout 15s;
 #         proxy_read_timeout 300s;
 #         proxy_send_timeout 300s;
 #     }

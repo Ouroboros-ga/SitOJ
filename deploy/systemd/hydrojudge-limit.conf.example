@@ -11,7 +11,7 @@
 #   3. 重新加载并重启服务使配额生效：
 #        sudo systemctl daemon-reload
 #        sudo systemctl restart <实际判题服务名>
-#   4. 可用 `systemctl show <实际判题服务名> | grep -E 'CPUQuota|Memory|TasksMax'` 核验。
+#   4. 可用 `systemctl show <实际判题服务名> | grep -E 'CPUQuota|Memory|TasksMax|IOWeight'` 核验。
 #
 # 以下默认参数基于 4C 8G 主机保守设置（为系统、MongoDB、Nginx 与 Hydro Web 预留一半资源）。
 # 若实际主机为 8C 16G，可按需适当放宽（例如 CPUQuota=400%、MemoryHigh=5G、MemoryMax=6G）。
@@ -24,9 +24,16 @@ CPUQuota=200%
 # MemoryHigh 触发内核积极回收，MemoryMax 达到后仅对判题服务内进程触发 OOM，保护宿主机与 MongoDB
 MemoryHigh=2560M
 MemoryMax=3G
+# 禁止判题进程使用 Swap，避免换页抖动拖慢主站与 MongoDB
+MemorySwapMax=0
 
 # 限制判题服务及其沙箱子进程总量，防止异常 Fork 耗尽系统 PID
 TasksMax=256
 
-# 降低判题进程调度优先级（取值 -20~19，越大优先级越低），保障 Web 页面与数据库响应
+# 降低判题进程 CPU 调度与磁盘 I/O 权重，保障 Web 页面与数据库响应
 Nice=5
+IOWeight=50
+
+# 异常退出或触发单服务 OOM 后自动拉起判题服务
+Restart=on-failure
+RestartSec=5

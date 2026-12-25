@@ -1,6 +1,6 @@
 # sitoj-tools（HydroOJ 原生后台教务插件）
 
-本插件挂载于 HydroOJ 域管理侧边栏（`DomainManage` → `SitOJ Tools`），提供两项无需本地环境、纯网页操作且零额外依赖的教务功能：
+本插件挂载于 HydroOJ 团队管理侧边栏（`DomainManage` → `SitOJ Tools`），提供四项无需本地环境、纯网页操作且零额外依赖的教务功能：
 
 1. **花名册同步（`/domain/roster-sync`）**
    - 支持拖拽上传 UTF-8 CSV 文件或直接粘贴 CSV / Excel 制表符内容。
@@ -11,6 +11,12 @@
    - 列出当前域全部作业与比赛，支持多选场次、自定义权重系数与按用户组过滤。
    - 按赛制自动提取成绩（作业取 `penaltyScore` 优先，XCPC 取过题数 `accept`，OI/IOI/乐多取 `score`）。
    - 直接下载附带 UTF-8 BOM 的 `.csv` 成绩单，Windows Excel 双击打开不乱码。
+3. **团队创建向导（`/team/create`）**
+   - 提供课程团队、集训/校赛私有团队与公开团队预设，自动配置权限角色、邀请码与跨团队题目共享策略。
+   - **权限要求**：`PRIV_CREATE_DOMAIN`。
+4. **题单转比赛 / 作业（`/domain/training-to-contest`）**
+   - 从当前团队题单按章节勾选题目，自动处理同团队复用或跨团队引用（预校验源团队 `share` 策略），一键生成比赛或作业。
+   - **权限要求**：源团队 `PERM_EDIT_DOMAIN`，目标团队 `PERM_CREATE_CONTEST` 或 `PERM_CREATE_HOMEWORK`（跨团队引入需 `PERM_CREATE_PROBLEM`）。
 
 ---
 

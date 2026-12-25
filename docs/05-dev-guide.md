@@ -57,10 +57,16 @@ flowchart LR
 
 | 路径 | 职责说明 |
 | --- | --- |
-| [docs/](../docs/) | 产品规格、调研报告、落地方案、比赛运维清单、CAS 契约、开发文档与上线计划 |
-| [deploy/nginx/sitoj.conf.example](../deploy/nginx/sitoj.conf.example) | Nginx HTTP/HTTPS 反向代理配置模板（含 `:23333` 端口保留与机房白名单注释） |
-| [deploy/systemd/hydrojudge-limit.conf.example](../deploy/systemd/hydrojudge-limit.conf.example) | 同机部署下判题服务的 `systemd` CPU / 内存 / 进程数硬限额 drop-in 模板 |
-| [scripts/backup-hydro.sh](../scripts/backup-hydro.sh) | MongoDB（`mongodump`）与 Hydro 文件目录每日备份与 7 天清理脚本 |
+| [docs/](../docs/) | 产品规格、调研报告、落地方案、比赛运维清单、CAS 契约、开发文档、上线计划与发布规范 |
+| [deploy/sitoj-release.env.example](../deploy/sitoj-release.env.example) | 发布、探活与备份脚本的环境变量配置模板 |
+| [deploy/nginx/sitoj.conf.example](../deploy/nginx/sitoj.conf.example) | Nginx HTTP/HTTPS 反向代理配置模板（含 `:23333` 端口保留、安全响应头与机房白名单注释） |
+| [deploy/systemd/hydrojudge-limit.conf.example](../deploy/systemd/hydrojudge-limit.conf.example) | 同机部署下判题服务的 `systemd` CPU / 内存 / 进程数 / IO 硬限额 drop-in 模板 |
+| [scripts/verify-release.mjs](../scripts/verify-release.mjs) | 统一发布前质量门禁（LF 换行、语法校验、插件清单、资源版本、模板防回归、全量单测） |
+| [scripts/deploy-sitoj.sh](../scripts/deploy-sitoj.sh) | 标准化发布、赛前变更冻结锁与失败自动回滚脚本 |
+| [scripts/rollback-sitoj.sh](../scripts/rollback-sitoj.sh) | 一键紧急回滚脚本 |
+| [scripts/health-check.sh](../scripts/health-check.sh) | 上线后自动化健康探活与基础安全检查脚本 |
+| [scripts/backup-hydro.sh](../scripts/backup-hydro.sh) | MongoDB 与 Hydro 文件目录每日备份（带原子写入、校验和与安全保留策略） |
+| [scripts/restore-hydro.sh](../scripts/restore-hydro.sh) | 备份无损恢复演练与正式恢复脚本 |
 | [src/sitoj-theme/](../src/sitoj-theme/README.md) | 服务器端 HydroOJ 校徽品牌与主题样式插件（`public/` 静态资源覆盖 + `frontend/` 全站 `#3A4998` 主题注入） |
 | [src/sitoj-tools/](../src/sitoj-tools/README.md) | 服务器端 HydroOJ 原生后台教务插件（花名册同步 + 课程总成绩汇总） |
 | [tests/](../tests/) | 基于 Node.js 原生测试运行器的单元测试与 TS 路径解析钩子 |
@@ -79,7 +85,7 @@ flowchart LR
   - [roster.ts](../src/sitoj-tools/lib/roster.ts)：花名册解析（`parseRosterCsv`）、Dry-run 执行规划（`planRosterSync`）与写库执行（`executeRosterSync`），通过 `RosterStore` 接口与数据库实现解耦。
   - [grade.ts](../src/sitoj-tools/lib/grade.ts)：按赛制提取单场成绩（`homework` 取 `penaltyScore` 优先，`acm` 取 `accept`，`oi`/`ioi`/`strictioi`/`ledo` 取 `score`）并完成加权汇总与按学号排序（`aggregateCourseGrades`）。
 - **Hydro 接入层**
-  - [index.ts](../src/sitoj-tools/index.ts)：实现 `createHydroRosterStore()` 桥接 `UserModel` / `DomainModel`，定义 `RosterSyncHandler`（路由 `sitoj_roster_sync` → `/domain/roster-sync`）与 `GradeExportHandler`（路由 `sitoj_grade_export` → `/domain/grade-export`），通过 `ctx.injectUI('DomainManage', ...)` 挂载到域管理侧边栏 `SitOJ Tools`。
+  - [index.ts](../src/sitoj-tools/index.ts)：实现 `createHydroRosterStore()` 桥接 `UserModel` / `DomainModel`，定义 `RosterSyncHandler`（`/domain/roster-sync`）、`GradeExportHandler`（`/domain/grade-export`）、`TeamWizardHandler`（`/team/create`）与 `TrainingBridgeHandler`（`/domain/training-to-contest`），通过 `ctx.injectUI('DomainManage', ...)` 挂载到团队管理侧边栏 `SitOJ Tools`。
 - **视图与多语言层**
   - 模板：[sitoj_roster_sync.html](../src/sitoj-tools/templates/sitoj_roster_sync.html)、[sitoj_grade_export.html](../src/sitoj-tools/templates/sitoj_grade_export.html)（继承 `domain_base.html`）。
   - 语言包：[zh.yaml](../src/sitoj-tools/locales/zh.yaml)、[en.yaml](../src/sitoj-tools/locales/en.yaml)。
@@ -93,12 +99,18 @@ flowchart LR
 - **Node.js >= 22**（利用原生 TypeScript 类型剥离运行 `.ts` 测试，无需安装 `node_modules` 或构建工具）。
 - **Git**（使用约定式提交规范）。
 
-### 4.2 运行单元测试
+### 4.2 运行单元测试与发布前门禁
 
 在仓库根目录执行（Windows PowerShell 与 Linux/macOS Bash 通用）：
 
 ```bash
-node --import ./tests/ts-resolve-hook.mjs --test tests/sitoj-tools/csv.test.ts tests/sitoj-tools/roster.test.ts tests/sitoj-tools/grade.test.ts tests/sitoj-theme/theme.test.ts
+node scripts/verify-release.mjs
+```
+
+该命令会自动发现并运行 `tests/` 下的全部 `*.test.ts` 测试文件，同时校验脚本 LF 换行、语法、插件清单、静态资源缓存版本号与 Nginx/Systemd 模板防回归。若只需运行单测，也可直接执行：
+
+```bash
+node --import ./tests/ts-resolve-hook.mjs --test tests/sitoj-tools/*.test.ts tests/sitoj-theme/*.test.ts tests/release/*.test.ts
 ```
 
 - **关于 `tests/ts-resolve-hook.mjs`**：[ts-resolve-hook.mjs](../tests/ts-resolve-hook.mjs) 为测试注入了 ESM 路径解析钩子，使 `lib/*.ts` 中的无扩展名相对导入（如 `import { parseCsv } from './csv'`）能在 Node.js 22 中直接解析。
@@ -116,18 +128,20 @@ node --import ./tests/ts-resolve-hook.mjs --test tests/sitoj-tools/csv.test.ts t
 
 ## 5. 服务器联调、发布与排障速查
 
-### 5.1 通过 Tailscale 同步与插件联调
+### 5.1 标准化发布与联调
 
-开发机接入 Tailscale 后，通过管理 IP `100.113.127.11` 连接服务器开展联调（以下目录 `/opt/sitoj` 与服务名为常见约定，请以服务器实际部署路径与 <https://docs.hydro.ac> 为准）：
+完整正式发布、变更冻结与回滚规范见 [08 - SitOJ 服务正式发布、监控与回滚运维规范](./08-release-process.md)。常用命令如下：
 
-1. **本地验证**：先在本地跑通全量单元测试。
-2. **代码同步**：通过 Git 拉取或 `rsync` / `scp` 将仓库更新至服务器 `/opt/sitoj`。
-3. **启用插件（首次接入）**：
-   - 核对服务器 HydroOJ 配置文件或 `~/.hydro/addon.json` 中已注册 `/opt/sitoj/src/sitoj-theme`（需位于 `@hydrooj/ui-default` 之后）与 `/opt/sitoj/src/sitoj-tools`。
-   - 若服务器未在仓库外安装运行依赖，确保 `src/sitoj-tools/` 仅依赖宿主环境提供的 `hydrooj`。
-4. **重启服务与看日志**：
-   - 使用 `systemctl status` / `systemctl restart` 重启实际名称的 Hydro Web 服务（以及修改过配置时的 `nginx`），并通过 `journalctl -u <hydro服务名> -n 100 -f` 确认无插件加载或模板渲染报错。
-5. **浏览器验证**：访问 `http://10.12.0.194:23333/`，登录管理员账号进入任意域管理页面，验证侧边栏「教务工具（SitOJ Tools）」、Dry-run 预览、确认入库与 CSV 导出均可正常完成。
+1. **本地门禁校验**：`node scripts/verify-release.mjs --strict-git`
+2. **远程发布（推荐，开发机经 Tailscale `100.113.127.11` 触发）**：
+   ```bash
+   bash scripts/deploy-sitoj.sh --remote --dry-run
+   bash scripts/deploy-sitoj.sh --remote
+   ```
+3. **检查服务与插件配置**：
+   - 脚本自动通过 `node scripts/verify-release.mjs --check-addon /root/.hydro/addon.json` 校验 `/opt/sitoj/src/sitoj-theme` 位于 `@hydrooj/ui-default` 之后，且已注册 `/opt/sitoj/src/sitoj-tools`。
+   - 脚本自动识别 `pm2` 或 `systemd`（也可在 `deploy/sitoj-release.env` 中显式配置 `HYDRO_SERVICE_MANAGER`）完成重启并执行 [scripts/health-check.sh](../scripts/health-check.sh) 探活；探活失败默认自动回滚。
+4. **浏览器冒烟验证**：访问 `http://10.12.0.194:23333/`，登录管理员账号核验校徽主题、表单校验与「SitOJ Tools」全部 4 个路由。
 
 ### 5.2 Nginx 配置变更流程
 

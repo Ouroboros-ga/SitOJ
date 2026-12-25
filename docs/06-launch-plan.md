@@ -54,10 +54,10 @@
 
 | 编号 | 工作内容 | 具体任务与开发/工程动作 | 交付物 / 完成标准（DoD） |
 | --- | --- | --- | --- |
-| **M3-1** | 标准化发布同步脚本开发 | 编写部署脚本（如 `scripts/deploy-sitoj.sh`），串起「本地运行单测 → 通过 Tailscale `100.113.127.11` 同步代码 → 检查服务器插件配置 → 重启 Hydro 服务 → 探活验证」，减少人工手误。 | 形成可重复执行的标准发布命令并写入文档。 |
-| **M3-2** | 自动备份生产化配置 | 核准生产服务器实际 `MONGO_URI` 与 `HYDRO_FILE_DIR`，部署 [scripts/backup-hydro.sh](../scripts/backup-hydro.sh)，配置每日凌晨 `03:30` `crontab` 自动运行并保留 7 天归档。 | 连续观察备份日志正常生成 `mongo-*.archive.gz` 与 `files-*.tar.gz`。 |
-| **M3-3** | 异地冷备拉取与恢复演练 | 从本机经 `100.113.127.11` 拉取最新备份到本地电脑/移动硬盘；在隔离测试环境或临时库执行一次完整的 `mongorestore` 与文件解压恢复演练，确认数据与测试点可用。 | 确认备份包非空且可真实还原，形成恢复耗时记录。 |
-| **M3-4** | 轻量监控与磁盘预警 | 部署站点存活探活（周期检查 `http://10.12.0.194:23333/` HTTP 200）、服务进程检查及磁盘使用率巡检（确保可用空间 ≥ 30%）。 | 服务异常或磁盘告警可及时通知运维人员。 |
+| **M3-1** | 标准化发布同步脚本开发 | **脚本与文档已就绪**（待实机首跑）：已落地 [verify-release.mjs](../scripts/verify-release.mjs)、[deploy-sitoj.sh](../scripts/deploy-sitoj.sh)、[rollback-sitoj.sh](../scripts/rollback-sitoj.sh)、[health-check.sh](../scripts/health-check.sh)、[ci.yml](../.github/workflows/ci.yml) 与 [08-release-process.md](./08-release-process.md)。 | 形成可重复执行的标准发布与自动回滚流程，并在 `100.113.127.11` 完成首轮实机演练。 |
+| **M3-2** | 自动备份生产化配置 | 核准生产服务器实际 `MONGO_URI`（支持自动读取 `config.json`）与 `HYDRO_FILE_DIR`，部署加固后的 [scripts/backup-hydro.sh](../scripts/backup-hydro.sh)，配置每日凌晨 `03:30` `crontab` 自动运行并保留 7 天（至少 3 份）归档及 SHA-256 校验清单。 | 连续观察备份日志正常生成 `mongo-*.archive.gz`、`files-*.tar.gz` 与 `SHA256SUMS-*.txt`。 |
+| **M3-3** | 异地冷备拉取与恢复演练 | 从本机经 `100.113.127.11` 拉取最新备份到本地电脑/移动硬盘；在服务器或隔离环境执行 `scripts/restore-hydro.sh --drill`（[restore-hydro.sh](../scripts/restore-hydro.sh)）完成无损恢复演练，确认数据与测试点可用。 | 确认备份包校验通过且可真实还原，形成恢复耗时记录。 |
+| **M3-4** | 轻量监控与磁盘预警 | 结合 [scripts/health-check.sh](../scripts/health-check.sh) 部署站点存活探活、服务进程检查、回环端口安全检查、`systemd` 限额检查及磁盘使用率巡检（确保可用空间 ≥ 30%）。 | 服务异常或磁盘告警可及时通知运维人员。 |
 
 ---
 
