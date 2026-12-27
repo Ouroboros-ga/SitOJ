@@ -2,16 +2,18 @@
 {% block domain_content %}
 <div class="section">
   <div class="section__header">
-    <h1 class="section__title">{{ domain.name }}：{{ _('sitoj_roster_sync') }}</h1>
+    <h1 class="section__title">{{ _('sitoj_roster_sync') }}</h1>
   </div>
   <div class="section__body">
     <p class="sitoj-page-lead">{{ _('sitoj_roster_sync_desc') }}</p>
-    <ul class="sitoj-meta-note" style="padding-inline-start: 1.2rem; margin-bottom: 1rem;">
-      <li>支持列（可带中英文表头或按顺序省略表头）：<code class="sitoj-code">studentId,name,group,displayName,password</code>（后三列可选）。</li>
-      <li>新建账号需要系统管理员权限（<code class="sitoj-code">PRIV_EDIT_SYSTEM</code>）；已有账号加入当前团队、分配分组或修改团队内显示名仅需团队管理权限。</li>
-      <li>示例（课程花名册）：<code class="sitoj-code">20260001,张三,class1,,</code></li>
-      <li>示例（ICPC 比赛团队队长座位表）：<code class="sitoj-code">20260001,张三,team,A12-图灵打字机,</code></li>
-    </ul>
+    <details class="sitoj-meta-note sitoj-mb-md">
+      <summary>查看导入格式</summary>
+      <p>必填学号和姓名。可选填分组、团队内显示名和初始密码。无表头时请按此顺序填写。</p>
+      <pre class="sitoj-code">学号,姓名,分组,团队内显示名,初始密码
+20260001,张三,1 班,,
+20260002,李四,竞赛组,A12-图灵打字机,</pre>
+      <p>也支持英文表头 <code>studentId,name,group,displayName,password</code>。</p>
+    </details>
 
     {% if errorMessage %}
     <div class="sitoj-callout sitoj-callout--error sitoj-mb-md" role="alert">
@@ -25,7 +27,7 @@
         <strong class="sitoj-receipt__title">花名册同步完成</strong>
         <div class="sitoj-summary-pills">
           <span class="sitoj-badge sitoj-badge--primary">新建账号 {{ result.created }} 人</span>
-          <span class="sitoj-badge sitoj-badge--success">已有加入/更新 {{ result.syncedExisting }} 人</span>
+          <span class="sitoj-badge sitoj-badge--success">同步已有账号 {{ result.syncedExisting }} 人</span>
           {% if result.updatedGroups.length %}
           <span class="sitoj-badge sitoj-badge--neutral">分组：{{ result.updatedGroups.join(', ') }}</span>
           {% endif %}
@@ -33,57 +35,59 @@
       </div>
       {% if result.createdCredentials.length %}
       <div class="sitoj-receipt__actions">
-        <button type="button" id="sitoj-download-creds" class="sitoj-btn sitoj-btn--primary">下载新建账号初始密码 CSV</button>
+        <button type="button" id="sitoj-download-creds" class="sitoj-btn sitoj-btn--primary">下载新账号和初始密码</button>
       </div>
       <textarea id="sitoj-creds-csv" class="sitoj-hidden">{{ result.createdCredentialsCsv }}</textarea>
       {% endif %}
     </div>
     {% endif %}
 
-    <div id="sitoj-dropzone" class="sitoj-dropzone">
-      <div><strong>拖拽 UTF-8 CSV 文件到此区域</strong>，或点击选择本地文件</div>
-      <div class="sitoj-dropzone__hint" id="sitoj-file-hint">支持 .csv / .txt（也可直接在下方文本框粘贴 CSV 或 Excel 制表符内容）</div>
+    <div id="sitoj-dropzone" class="sitoj-dropzone" role="button" tabindex="0">
+      <div><strong>拖入 CSV 文件</strong>，或选择文件</div>
+      <div class="sitoj-dropzone__hint" id="sitoj-file-hint">支持 UTF-8 编码的 .csv 和 .txt 文件，也可在下方粘贴表格。</div>
       <input type="file" id="sitoj-csv-file" accept=".csv,.txt,text/csv,text/plain" class="sitoj-hidden">
     </div>
 
     <form method="post" id="sitoj-roster-form" data-sitoj-submit="native">
       <div class="row">
         <div class="columns">
-          <label for="sitoj-csv-input">花名册内容（CSV / 制表符文本）<span aria-hidden="true" style="color: #c62828;"> *</span>
-            <textarea name="csv" id="sitoj-csv-input" rows="10" class="textbox" spellcheck="false" required aria-invalid="false" placeholder="studentId,name,group,displayName,password&#10;20260001,张三,class1,,">{{ csv }}</textarea>
+          <label for="sitoj-csv-input">花名册内容<span aria-hidden="true" style="color: #c62828;"> *</span>
+            <textarea name="csv" id="sitoj-csv-input" rows="{{ 4 if plan else 7 }}" class="textbox" spellcheck="false" required aria-invalid="false" placeholder="学号,姓名,分组&#10;20260001,张三,1 班">{{ csv }}</textarea>
           </label>
           <div id="sitoj-csv-error" class="sitoj-field-error" hidden></div>
         </div>
       </div>
-      <div class="row" style="margin-top: 10px;">
+      {% if canCreateSystemUser %}<div class="row" style="margin-top: 10px;">
         <div class="medium-6 columns">
-          <label for="sitoj-default-password">统一默认初始密码（可选，仅对本次新建且未单独指定密码的账号生效，留空则随机生成 10 位密码）
-            <input type="text" id="sitoj-default-password" name="defaultPassword" value="{{ defaultPassword }}" class="textbox" minlength="6" aria-invalid="false" placeholder="至少 6 位，留空自动随机生成">
+          <label for="sitoj-default-password">新账号默认初始密码（可选）
+            <input type="password" autocomplete="new-password" id="sitoj-default-password" name="defaultPassword" value="{{ defaultPassword }}" class="textbox" minlength="6" aria-invalid="false" placeholder="至少 6 位，留空自动随机生成">
           </label>
           <div id="sitoj-pwd-error" class="sitoj-field-error" hidden></div>
         </div>
       </div>
+      {% endif %}
       <div class="sitoj-action-row">
-        <button type="submit" name="action" value="preview" class="sitoj-btn sitoj-btn--primary">预览（Dry-run）</button>
+        <button type="submit" name="action" value="preview" class="sitoj-btn sitoj-btn--primary">预览花名册</button>
         {% if plan and plan.canExecute %}
-        <button type="submit" name="action" value="execute" class="sitoj-btn sitoj-btn--success">确认执行同步</button>
+        <button type="submit" name="action" value="execute" class="sitoj-btn sitoj-btn--success">确认同步</button>
         {% endif %}
         {% if not canCreateSystemUser %}
-        <span class="sitoj-field-hint" style="margin: 0;">当前身份仅具团队管理权限，仅支持同步已有账号；新账号需系统管理员创建。</span>
+        <span class="sitoj-field-hint" style="margin: 0;">可同步已有账号。新账号请联系系统管理员创建。</span>
         {% endif %}
+        <span class="sitoj-field-hint" id="sitoj-refresh-preview" role="status" hidden>内容已修改，请重新预览花名册。</span>
       </div>
     </form>
   </div>
 </div>
 
 {% if plan %}
-<div class="section">
+<div class="section" id="sitoj-roster-preview">
   <div class="section__header" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;">
     <h2 class="section__title">预览结果（总计 {{ plan.summary.total }} 行）</h2>
     <div class="sitoj-summary-pills">
       <span class="sitoj-badge sitoj-badge--primary">新建 {{ plan.summary.toCreate }}</span>
-      <span class="sitoj-badge sitoj-badge--success">已有加入 {{ plan.summary.toSyncExisting }}</span>
-      <span class="sitoj-badge sitoj-badge--warning">权限拦截 {{ plan.summary.blockedPermission }}</span>
+      <span class="sitoj-badge sitoj-badge--success">已有账号 {{ plan.summary.toSyncExisting }}</span>
+      <span class="sitoj-badge sitoj-badge--warning">权限不足 {{ plan.summary.blockedPermission }}</span>
       <span class="sitoj-badge sitoj-badge--error">错误 {{ plan.summary.errors }}</span>
     </div>
   </div>
@@ -95,7 +99,7 @@
           <th>学号</th>
           <th>姓名</th>
           <th>分组</th>
-          <th>目标团队内显示名</th>
+          <th>团队内显示名</th>
           <th>动作</th>
           <th>说明</th>
         </tr>
@@ -112,7 +116,7 @@
             {% if item.action == 'create_and_sync' %}
               <span class="sitoj-badge sitoj-badge--primary">新建账号并加入团队</span>
             {% elif item.action == 'sync_existing' %}
-              <span class="sitoj-badge sitoj-badge--success">已有账号加入团队</span>
+              <span class="sitoj-badge sitoj-badge--success">同步已有账号</span>
             {% elif item.action == 'blocked_permission' %}
               <span class="sitoj-badge sitoj-badge--warning">权限不足</span>
             {% else %}
@@ -149,6 +153,15 @@
   var csvTouched = false;
   var pwdTouched = false;
   var isSubmitting = false;
+  var preview = document.getElementById('sitoj-roster-preview');
+  var execute = form && form.querySelector('button[value=execute]');
+  function invalidatePreview() {
+    if (!preview) return;
+    preview.hidden = true;
+    if (execute) execute.disabled = true;
+    document.getElementById('sitoj-refresh-preview').hidden = false;
+  }
+  if (form) form.addEventListener('input', invalidatePreview);
 
   function shakeEl(el) {
     if (!el) return;
@@ -222,7 +235,7 @@
 
   function validatePassword() {
     var val = pwdInput && pwdInput.value ? pwdInput.value.trim() : '';
-    if (val && val.length < 6) return '统一默认初始密码长度至少为 6 位（留空则自动随机生成）。';
+    if (val && val.length < 6) return '初始密码至少需要 6 位，留空可自动生成。';
     return '';
   }
 
@@ -236,12 +249,13 @@
         setFieldError(textarea, csvError, '所选文件内容为空。', true);
         return;
       }
+      invalidatePreview();
       textarea.value = text;
       csvTouched = true;
       var msg = validateCsv();
       setFieldError(textarea, csvError, msg, Boolean(msg));
       if (!msg && hint) {
-        hint.textContent = '已加载文件：' + file.name + '（共 ' + countNonEmptyLines(text) + ' 行非空数据，请点击“预览（Dry-run）”检查）';
+        hint.textContent = '已加载文件：' + file.name + '（共 ' + countNonEmptyLines(text) + ' 行非空数据，请点击“预览花名册”检查）';
       }
     };
     reader.readAsText(file, 'UTF-8');
@@ -296,7 +310,14 @@
   }
 
   if (dropzone && fileInput) {
-    dropzone.addEventListener('click', function () { fileInput.click(); });
+    dropzone.addEventListener('click', function (ev) {
+      if (ev.target !== fileInput) fileInput.click();
+    });
+    dropzone.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      ev.preventDefault();
+      fileInput.click();
+    });
     dropzone.addEventListener('dragover', function (ev) {
       ev.preventDefault();
       dropzone.classList.add('is-dragover');

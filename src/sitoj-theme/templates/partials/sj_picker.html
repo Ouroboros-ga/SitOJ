@@ -1,0 +1,17 @@
+<section class="sj-card">
+  <div class="sj-line"><h2>从题库选择</h2>{% if createLink %}<a href="{{ createLink }}" target="_blank" rel="noopener">新建题目 ↗</a>{% endif %}</div>
+  <div class="sj-line sj-finder">
+    <input type="search" aria-label="搜索题目" placeholder="搜索题目名称或编号" data-search>
+    <button type="button" class="sj-btn" data-find>搜索</button>
+  </div>
+  <div data-options aria-live="polite"></div>
+  <div class="sj-line sj-pager" hidden>
+    <button type="button" class="sj-btn" data-prev>上一页</button>
+    <span></span>
+    <button type="button" class="sj-btn" data-next>下一页</button>
+  </div>
+</section>
+<section class="sj-card">
+  <div class="sj-line"><h2>已选题目</h2><span class="sj-tag" data-count></span></div>
+  <div data-selected></div>
+</section>

@@ -1,0 +1,108 @@
+.layout--basic .main > .row.sj-workspace {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  align-items:start;gap:18px;width:calc(100% - 32px);max-width:1184px;
+}
+.sj-workspace:before,.sj-workspace:after {display:none!important}
+.mode--scratchpad .sj-workspace > .sj-code {display:none}
+.mode--scratchpad .main > .row.sj-workspace {display:block}
+.sj-workspace > .columns {min-width:0;width:100%;padding:0;float:none}
+.sj-workspace .sj-more {grid-column:1;width:100%}
+.sj-more > .columns {width:100%;padding:0;margin-top:12px}
+.sj-more [data-sticky] {position:static!important;width:100%!important}
+.sj-workspace > .medium-9 {border-radius:15px;padding:21px 24px;background:var(--sitoj-surface);border:1px solid var(--sitoj-border)}
+#panel .sj-workspace > .medium-9 > .section {border:0;box-shadow:none;margin:0;padding:0}
+#panel .sj-workspace > .medium-9 > .section[hidden] {display:none}
+#panel .sj-workspace > .medium-9 .section__body,#panel .sj-workspace > .medium-9 .section__header {padding:0}
+#panel .sj-workspace .problem-content .section__header.non-scratchpad--hide {display:none}
+.sj-workspace .problem__tags {margin:6px 0 0;display:flex;gap:8px;flex-wrap:wrap}
+#panel .sj-workspace .problem__tag-item {margin:0;padding:0;font-size:12px;background:none;color:var(--sitoj-ink-muted)}
+.sj-workspace .problem__tag-item:not(.icon):not(.interactive):first-child,.sj-workspace .problem__tags .interactive:has(.user-profile-link),.sj-workspace .problem__tags a.interactive {display:none}
+#panel .sj-workspace .problem-content .typo {font-size:15px;line-height:1.84}
+#panel .sj-workspace .problem-content .typo :is(h1,h2,h3,h4) {font-size:15px;color:var(--sitoj-ink);font-weight:650;margin:20px 0 7px}
+#panel .sj-workspace .problem-content .typo p {margin:0 0 8px}
+#panel .sj-workspace .problem-content .typo pre {margin:0;background:var(--sitoj-surface-subtle);border-radius:9px;border:0;padding:13px}
+#panel .sj-workspace .problem-content .toolbar {font-size:12px;position:static;display:flex;gap:8px;justify-content:flex-end;margin-top:5px;opacity:1}
+#panel .sj-workspace .problem-content .toolbar-item a {font-size:12px;color:var(--sitoj-primary);text-decoration:none;border:0;background:none}
+#panel .sj-workspace .problem-content .toolbar-item button {font-size:12px;color:var(--sitoj-primary);background:none}
+.sj-back {margin:0 auto 18px;font-size:14px}
+.sj-back span {font-size:12px;background:var(--sitoj-primary-soft);color:var(--sitoj-primary);border-radius:6px;padding:4px 9px}
+.sj-reset,.sj-editor-tabs button {background:none;border:0;font:inherit;color:var(--sitoj-ink-muted);padding:4px;cursor:pointer}
+.sj-reset:hover {color:var(--sitoj-primary)}
+.sj.sj-editor-tabs,.sj.sj-history {width:100%;font-size:13px;gap:18px}
+.sj-editor-tabs button {padding:7px 0 11px;white-space:nowrap;border-bottom:3px solid transparent}
+.sj-editor-tabs button[aria-pressed=true],.sj-editor-tabs button:hover {color:var(--sitoj-primary);border-color:var(--sitoj-primary)}
+.sj-history-line {padding:13px 0;border-bottom:1px solid var(--sitoj-border)}
+.sj-history-line small {display:block;color:var(--sitoj-ink-muted);margin-top:5px;font-size:12px}
+.sj-history-line a.sj-ok,.sj-output[data-state=pass] strong {color:var(--sitoj-success)}
+.sj-output[data-state=fail] strong {color:var(--sitoj-warning)}
+.sj-code-preview {padding-block:10px}
+.sj-code-preview pre,.sj-output pre {overflow:auto;max-height:365px;line-height:1.65;padding:13px 15px;font:13px/1.65 Consolas,monospace;white-space:pre}
+.sj-output {padding:13px;background:var(--sitoj-surface-subtle);border-radius:9px;font-size:13px}
+.sj-checks {display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;max-height:160px;overflow:auto}
+.sj-checks span {background:var(--sitoj-surface);border-radius:6px;padding:4px 8px;font-size:12px}
+.sj-code [data-pretest] .sj-line {font-size:13px;margin-bottom:6px;color:var(--sitoj-ink-muted)}
+.sj-code [data-pretest] textarea {padding:10px 13px;background:var(--sitoj-surface)}
+.sj-code button:disabled {opacity:.55;cursor:wait}
+.sj-lock .sj-back,.sj-lock .omnibar-toggle {display:none}
+.sj-workspace > .sj-code {width:100%;max-width:none;position:sticky;top:82px;max-height:calc(100vh - 96px);overflow:auto}
+.sj-code form {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;margin:0}
+.sj-code .sj-line {flex-wrap:wrap;gap:10px}
+.sj-code textarea {
+  box-sizing:border-box;resize:vertical;tab-size:4;border:1px solid var(--sitoj-border);
+  border-radius:10px;background:var(--sitoj-surface-subtle);color:var(--sitoj-ink);
+  display:block;padding:15px;width:100%;font:14px/1.65 Consolas,monospace;margin:0;
+}
+.sj-code .sj-source {height:clamp(245px,34vh,540px);white-space:pre}
+.sj-code .sj-source,.sj-code-preview pre {color:#f3f5ff;background:#192237;border:0;border-radius:10px}
+.sj-code .sj-source::placeholder {color:#acb8d5}
+.sj-code .sj-scope,.sj-code small,.sj-code a[aria-disabled] {color:var(--sitoj-ink-muted);font-size:12px}
+.sj-code a[aria-disabled] {cursor:default;text-decoration:none}
+.sj-code details[open] summary {margin-bottom:9px}
+.sj-lock {overflow:hidden}
+.sj-workspace > .sj-code.sj-full {position:fixed;inset:0;z-index:3001;max-height:none;border-radius:0}
+.sj-full .sj-source {height:calc(100dvh - 268px)}
+.sj.sj-filters {margin:14px 0;width:100%}
+.sj-filters label {white-space:nowrap;margin:0}
+.sj.sj-author {margin-bottom:16px}
+.sj-author b {margin-right:auto}
+.sj-plan .sj-plan-title {align-items:end}
+.sj-plan-title > label:first-child {flex:1 1 260px}
+.sj-plan .sj-plan-title input {width:100%}
+.sj-plan-title input[name=pin] {max-width:120px}
+.sj-plan .sj-chapter {margin:16px 0;padding:18px;background:var(--sitoj-surface-subtle);border-radius:12px;display:grid;gap:14px}
+.sj-plan .sj-chapter > label,.sj-plan [data-dag] {display:grid;gap:6px;font-size:14px}
+.sj-plan textarea {display:block;resize:vertical;width:100%;font:inherit;line-height:1.6;color:var(--sitoj-ink);border:1px solid var(--sitoj-border-strong);background-color:var(--sitoj-surface);border-radius:8px;padding:10px 12px}
+.sj-plan textarea[name=dag] {font-family:monospace}
+.sj-plan .sj-prereqs {margin:0;padding:0;border:0;min-width:0}
+.sj-plan .sj-prereqs label {display:inline-flex;gap:7px;align-items:center;padding:5px 16px 5px 0;font-size:14px;cursor:pointer}
+.sj-plan .sj-prereqs input {appearance:auto;accent-color:var(--sitoj-primary-fill);width:16px;height:16px;margin:0}
+.sj-chapter-tasks {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sj-chapter-tasks span {background:var(--sitoj-surface);padding:7px 11px;font-size:14px;border:1px solid var(--sitoj-border);border-radius:8px}
+.sj-plan .sj-plan-actions {justify-content:flex-end}
+.sj-plan .sj-plan-picker {width:min(960px,96vw);max-height:90vh;overflow:auto}
+.sj-plan-picker .sj-picker {margin-block:18px}
+@media(max-width:680px) {
+  .sj-plan .sj-plan-picker {padding:14px}
+  .sj-plan .sj-plan-picker .sj-card {padding:12px}
+  .sj-plan .sj-chapter {padding:12px}
+  .sj-plan .sj-chapter > .sj-line:first-child > .sj-line {gap:5px}
+  .sj-plan .sj-chapter .sj-btn {font-size:13px;min-height:36px;padding-inline:8px}
+  .sj-plan .sj-plan-picker [data-options],.sj-plan .sj-plan-picker [data-selected] {max-height:22vh}
+}
+.sj-dialog {width:min(530px,94vw);padding:24px;color:var(--sitoj-ink)}
+.sj-dialog::backdrop {background:#121d3966}
+.sj-dialog dl {display:grid;grid-template-columns:105px 1fr;gap:13px;margin:20px 0;max-height:58vh;overflow:auto}
+.sj-dialog dt {color:var(--sitoj-ink-muted)}
+.sj-dialog dd {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+@media(max-width:900px) {
+  .sj-workspace > .medium-9 {padding:15px}
+  .sj.sj-editor-tabs {gap:14px}
+  .sj-back {flex-wrap:wrap;font-size:13px}
+  .sj-back .sj-line {flex-wrap:wrap;gap:6px}
+  .sj .sj-source {min-height:210px}
+  .sj-back .sj-line span {max-width:175px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .layout--basic .main > .row.sj-workspace {display:flex;flex-direction:column;gap:12px}
+  .sj-workspace > .sj-code {position:static;max-height:none}
+  .sj-code .sj-source {font-size:16px;height:45vh}
+  .sj-code select {max-width:60%}
+}

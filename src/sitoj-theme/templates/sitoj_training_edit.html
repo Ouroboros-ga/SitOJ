@@ -1,0 +1,42 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj sj-publish sj-plan">
+  <form method="post" data-plan-edit data-sitoj-guard="off" data-catalog="{{ catalog|json }}" data-problems="{{ url('problem_main') }}" class="sj-stack">
+    <section class="sj-card sj-rules">
+      <h2>题单信息</h2>
+      <div class="sj-line sj-plan-title">
+        <label>题单名称<input name="title" required value="{{ tdoc.title }}" placeholder="输入题单名称" maxlength="100" autofocus></label>
+        {% if handler.user.hasPerm(perm.PERM_PIN_TRAINING) %}
+          <label>置顶顺序<input name="pin" type="number" min="0" step="1" value="{{ tdoc.pin or 0 }}"></label>
+        {% else %}<input type="hidden" name="pin" value="{{ tdoc.pin or 0 }}">{% endif %}
+      </div>
+      <label>题单简介<textarea rows="2" name="content" required maxlength="500" placeholder="在题单列表中显示，最多 500 字">{{ tdoc.content }}</textarea></label>
+      <label>练习说明<textarea rows="4" name="description" required placeholder="练习目标、章节安排或注意事项，支持 Markdown">{{ tdoc.description }}</textarea></label>
+    </section>
+    <section class="sj-card sj-chapters">
+      <div class="sj-line">
+        <h2>章节</h2>
+        <button class="sj-btn" type="button" data-add-chapter>添加章节</button>
+      </div>
+      <div data-list></div>
+      <button class="sj-btn" data-source type="button" aria-expanded="false">编辑 JSON</button>
+      <label data-dag hidden>章节 JSON<textarea rows="12" name="dag" spellcheck="false">{{ dag or '[]' }}</textarea></label>
+    </section>
+    <div role="alert" class="sj-warm" hidden></div>
+    <div class="sj-line sj-plan-actions">
+      <a class="sj-btn" href="{{ url('training_detail',tid=tdoc.docId) if tdoc else url('training_main') }}">取消</a>
+      <button class="sj-btn primary" data-save-plan>{{ '保存修改' if tdoc else '创建题单' }}</button>
+    </div>
+  </form>
+  {% if tdoc %}
+    <form method="post" data-sitoj-guard="off" action="{{ url('training_detail',tid=tdoc.docId) }}" data-confirm="删除题单「{{ tdoc.title }}」及其文件？题库中的题目会保留。">
+      <button class="sj-btn" name="operation" value="delete">删除题单</button>
+    </form>
+  {% endif %}
+  <dialog class="sj-dialog sj-plan-picker" aria-label="选择章节题目">
+    <div class="sj-line"><h2 data-picker-title></h2><button type="button" class="sj-btn" data-cancel>取消</button></div>
+    <div class="sj-picker">{% include "partials/sj_picker.html" %}</div>
+    <div class="sj-line"><span class="sj-note" role="status"></span><button class="sj-btn primary" type="button" data-choose>确认选题</button></div>
+  </dialog>
+</div>
+{% endblock %}

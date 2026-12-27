@@ -1,0 +1,73 @@
+{% extends "layout/immersive.html" %}
+{% block content %}
+<div class="immersive--content immersive--center">
+  <h1>{{ actionTitle }}</h1>
+  {% if page_name == 'user_sudo' %}
+    <form method="post" class="sj-login">
+      <p>请验证当前账号后继续。</p>
+      {% if UserContext.authn %}
+        <div class="sudo-div confirm-div nojs--hide" data-sudo="authn">
+          <input type="button" value="使用认证器" class="expanded primary button" name="webauthn_verify">
+          <input type="hidden" name="authnChallenge" value="">
+        </div>
+      {% endif %}
+      {% if UserContext.tfa %}
+        <div class="sudo-div" data-sudo="tfa" style="display:none">
+          <label>两步验证码<input name="tfa" inputmode="numeric" class="textbox" autocomplete="one-time-code"></label>
+        </div>
+      {% endif %}
+      <div class="sudo-div" data-sudo="password">
+        <label>密码<input name="password" type="password" class="textbox" autocomplete="current-password" autofocus></label>
+      </div>
+      <div class="confirm-div"><input type="button" value="继续" class="expanded primary button" name="confirm"></div>
+    </form>
+    {% if UserContext.authn or UserContext.tfa %}
+      <div class="nojs--hide sj-methods">
+        {% if UserContext.authn %}<span class="sudo-switch" data-sudo="authn"><button>使用认证器</button></span>{% endif %}
+        {% if UserContext.tfa %}<span class="sudo-switch" data-sudo="tfa"><button>使用两步验证码</button></span>{% endif %}
+        <span class="sudo-switch" data-sudo="password" style="display:none"><button>使用密码</button></span>
+      </div>
+    {% endif %}
+  {% elif page_name == 'user_logout' %}
+    <form method="post" class="sj-login" data-sitoj-submit="native">
+      <p class="text-center">当前账号　{{ handler.user.uname }}</p>
+      <input type="submit" value="确认退出" class="expanded primary button">
+      <p class="text-center"><a href="{{ url('homepage') }}">取消</a></p>
+    </form>
+  {% elif page_name == 'user_register' or page_name == 'user_lostpass' %}
+    {% set register = page_name == 'user_register' %}
+    {% if not register and not model.system.get('smtp.user') %}
+      <p>本站未启用邮件找回，请联系管理员重置密码。</p>
+    {% else %}
+      <form method="post" class="sj-login" data-sitoj-submit="native" data-sitoj-validate="on" {% if register %}captcha{% endif %}>
+        <label>邮箱<input class="textbox" name="mail" type="email" required autocomplete="email" autofocus></label>
+        {% if register %}{{ captcha|safe }}{% endif %}
+        <input id="submit" type="submit" value="{{ ('发送验证邮件' if model.system.get('smtp.user') and model.system.get('smtp.verify') else '下一步') if register else '发送重置邮件' }}" class="expanded primary button">
+      </form>
+    {% endif %}
+    <p class="text-center"><a href="{{ url('user_login') }}">返回登录</a></p>
+  {% elif page_name == 'user_register_with_code' or page_name == 'user_lostpass_with_code' %}
+    {% set register = page_name == 'user_register_with_code' %}
+    <form method="post" class="sj-login">
+      {% if register %}
+        {% if mail %}<label>邮箱<input class="textbox" type="email" value="{{ mail }}" disabled></label>{% endif %}
+        <label>用户名<input class="textbox" name="uname" value="{{ username or '' }}" required autocomplete="username" {% if lockUsername %}readonly{% else %}autofocus{% endif %}></label>
+      {% else %}
+        <label>用户名<input class="textbox" value="{{ uname }}" disabled></label>
+      {% endif %}
+      <label>{{ '密码' if register else '新密码' }}<input class="textbox" name="password" type="password" required autocomplete="new-password" {% if not register or lockUsername %}autofocus{% endif %}></label>
+      <label>确认密码<input class="textbox" name="verifyPassword" type="password" required autocomplete="new-password"></label>
+      <input type="submit" class="expanded primary button" value="{{ '完成注册' if register else '重置密码' }}">
+    </form>
+  {% else %}
+    {% if page_name == 'user_delete_pending' %}
+      <p>账号将在 7 天后注销，期间可在安全设置中取消申请。</p><a href="{{ url('home_security') }}">安全设置</a>
+    {% elif page_name == 'user_changemail_mail_sent' %}
+      <p>确认邮件已发送至新邮箱，请打开邮件中的链接完成修改。</p><a href="{{ url('home_security') }}">安全设置</a>
+    {% else %}
+      <p>请打开邮件中的链接，{{ '完成账号注册。' if page_name == 'user_register_mail_sent' else '重置密码。' }}</p>
+      <p class="text-center"><a href="{{ url('user_login') }}">返回登录</a></p>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

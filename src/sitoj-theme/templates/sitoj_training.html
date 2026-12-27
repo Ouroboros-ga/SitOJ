@@ -1,0 +1,58 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj" data-view="training">
+  <header class="sj-line sj-heading">
+    <div><a href="{{ url('training_main') }}">‹　题单</a>　/　{{ handler.domain.name }}<h1>{{ tdoc.title }}</h1></div>
+    <div class="sj-line">
+      {% if study.manage %}<a class="sj-btn" href="{{ url('training_files',tid=tdoc.docId) }}">题单文件</a><a class="sj-btn" href="{{ url('training_edit',tid=tdoc.docId) }}">编辑题单</a>{% endif %}
+      {% if study.own and not tsdoc.enroll %}<form method="post"><button class="sj-btn primary" name="operation" value="enroll">参加题单</button></form>
+      {% elif study.resume %}<a class="sj-btn primary" href="{{ study.resume }}">继续练习　→</a>{% endif %}
+    </div>
+  </header>
+  <div class="sj-shell">
+    <aside class="sj-rail">
+      <h2>章节目录</h2>
+      <div class="section side"><ol class="menu">{% for part in study.sections %}
+        <li class="menu__item"><a href="#node-{{ part.id }}" class="menu__link">{{ loop.index }}　{{ part.name.split('\n')[0] }}{% if part.complete %}　✓{% endif %}</a></li>
+      {% endfor %}</ol></div>
+    </aside>
+    <div class="sj-stack">
+      <section class="sj-card">
+        <div class="sj-line"><h2>{{ '我的进度' if study.own else '练习进度' }}</h2><span>已完成 {{ study.done }} / {{ study.total }} 道</span></div>
+        {% if study.total %}<progress value="{{ study.done }}" max="{{ study.total }}"></progress>{% endif %}
+        <p class="sj-summary">{{ tdoc.content }}</p>
+        {% if tdoc.description %}<div class="typo richmedia">{{ tdoc.description|markdown|safe }}</div>{% endif %}
+        {% if study.users.length and (study.manage or study.users.length > 1 or not study.own) %}
+          <form class="sj-line sj-controls" method="get">
+            <label>查看进度　<select name="uid"><option value="{{ handler.user._id }}">自己</option>
+              {% for u in study.users %}{% if u.id != handler.user._id %}<option value="{{ u.id }}" {% if u.selected %}selected{% endif %}>{{ u.name }}</option>{% endif %}{% endfor %}
+            </select></label><button class="sj-btn">查看</button>
+          </form>
+        {% endif %}
+      </section>
+      {% for part in study.sections %}
+        <section class="sj-card" id="node-{{ part.id }}">
+          <div class="sj-line"><h2>{{ loop.index }}　{{ part.name.split('\n')[0] }}</h2><span class="sj-summary">{{ part.done }} / {{ part.rows.length }} 道</span></div>
+          {% if part.name.split('\n')[1] %}<p class="sj-summary">{{ part.name.split('\n')[1] }}</p>{% endif %}
+          {% if study.faculty %}<p class="sj-note">章节完成情况　{{ part.completed }} / {{ study.enrolled }} 人</p>{% endif %}
+          {% if part.missing %}<p class="sj-warm">本章有 {{ part.missing }} 道题无法查看，{{ '请核对题号和可见范围。' if study.manage else '请联系教师。' }}</p>{% endif %}
+          {% if not study.manage %}{% if part.blocked %}<p class="sj-warm">请先完成「{{ part.requires }}」</p>{% elif not tsdoc.enroll %}<p class="sj-summary">参加题单后可打开题目。</p>{% endif %}{% endif %}
+          {% for row in part.rows %}
+            <div class="sj-line sj-item"><span class="sj-pid">{{ row.pid }}</span>
+              <div class="sj-grow">{% if row.href %}<a class="sj-title" href="{{ row.href }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</div>
+              {% if row.difficulty %}<span>难度 {{ row.difficulty }}</span>{% endif %}
+              {% if row.record %}<a href="{{ row.record }}" class="{{ 'sj-ok' if row.passed else 'sj-warm' }}">{{ row.state }}</a>{% else %}<span>{{ row.state }}</span>{% endif %}
+            </div>
+          {% endfor %}
+          {% if part.assign or part.bridge %}
+            <div class="sj-actions">
+              {% if part.assign %}<a class="sj-btn" href="{{ part.assign }}">本章转为作业　→</a>{% endif %}
+              {% if part.bridge and part.bridge != '#' %}<a class="sj-btn" href="{{ part.bridge }}">跨团队或转为比赛</a>{% endif %}
+            </div>
+          {% endif %}
+        </section>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

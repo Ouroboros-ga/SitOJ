@@ -1,0 +1,54 @@
+{% extends "domain_base.html" %}
+{% block domain_content %}
+{{ set(UiContext, 'roles', roles.map(eval('(i) => i._id'))) }}
+{{ set(UiContext, 'canForceJoin', model.system.get('server.allowInvite') or handler.user.hasPriv(PRIV.PRIV_MANAGE_ALL_DOMAIN)) }}
+{% set labels = {student:'学生', teacher:'教师', coach:'教练', guest:'访客', default:'默认成员', admin:'管理员', root:'负责人', member:'成员', setter:'出题人'} %}
+<div class="sj sj-card sj-members">
+  <header class="sj-line">
+    <h1>成员管理</h1>
+    <button type="button" class="sj-btn primary" name="add_user">添加成员</button>
+  </header>
+  <div class="sj-line sj-member-controls">
+    <input type="search" aria-label="查找成员" placeholder="{{ '搜索姓名、学号或用户名' if privateInfo else '搜索用户名或用户编号' }}" data-member-query>
+    {% if groupNames.length %}<select data-member-group aria-label="按分组筛选"><option value="">全部分组</option>
+      {% for group in groupNames %}<option value="{{ group }}">{{ group }}</option>{% endfor %}
+    </select>{% endif %}
+    <span role="status" class="sj-note" data-member-count>共 {{ members.length }} 人</span>
+  </div>
+  <div class="sj-scroll domain-users">
+    <table>
+      <thead><tr>
+        <th><input type="checkbox" data-member-all aria-label="全选当前成员"></th>
+        <th>成员</th>{% if privateInfo %}<th>学号</th>{% endif %}<th>分组</th><th>角色</th>
+      </tr></thead>
+      <tbody>
+        {% for m in members %}
+          <tr data-uid="{{ m.person._id }}" data-member>
+            <td><input type="checkbox" aria-label="选择 {{ m.person.uname }}" {% if m.fixed %}disabled{% endif %}></td>
+            <td><a href="{{ url('user_detail',uid=m.person._id) }}"><b>{{ m.person.displayName or m.person.uname }}</b></a>
+              {% if not m.person.join %}<span class="not-joined">未加入</span>{% endif %}
+              <small>{{ m.person.uname + ' · ' if m.person.displayName }}#{{ m.person._id }}</small>
+            </td>
+            {% if privateInfo %}<td>{{ m.studentId or '—' }}</td>{% endif %}
+            <td>{% for group in m.groups %}<span data-group>{{ group }}</span>{% else %}—{% endfor %}</td>
+            <td>
+              {% if m.fixed %}{{ '负责人' if m.person._id == handler.domain.owner else labels[m.role] or m.role }}{% else %}
+              <select name="role" aria-label="{{ m.person.uname }} 的角色">
+                {% for role in roles %}{% if role._id != 'guest' %}
+                  <option value="{{ role._id }}" {% if role._id == m.role %}selected{% endif %}>{{ labels[role._id] or role._id }}</option>
+                {% endif %}{% endfor %}
+              </select>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="sj-empty" data-no-members {% if members.length %}hidden{% endif %}>没有符合条件的成员。</p>
+  <div class="sj-actions">
+    <button class="sj-btn" type="button" name="set_roles" disabled>设置所选成员角色</button>
+    <button class="sj-btn" type="button" name="remove_selected" disabled>移除所选成员</button>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+<header class="sj sj-event-head">
+  <div class="sj-line sj-heading">
+    <div>
+      <a href="{{ event.list }}">‹　{{ '作业' if event.hw else '比赛' }}</a>　/　{{ handler.domain.name }}
+      <h1>{{ event.title }}</h1>
+    </div>
+    <div class="sj-line">
+      <span class="sj-status{% if event.active and event.state != '补交中' %} is-open{% elif event.state == '补交中' %} is-late{% endif %}">{{ '已提前结束' if event.early else event.state }}</span>
+      {% if event.locked %}<b>已封榜</b>{% endif %}
+      {% if event.timer %}<span>{{ '距开始' if event.upcoming else '剩余时间' }}　<b data-countdown="{{ event.timer }}"></b></span>{% endif %}
+      {% if event.hw and event.resume %}<a class="sj-btn primary" href="{{ event.resume }}">继续作业　→</a>
+      {% elif event.problems and page_name == 'contest_detail' %}<a class="sj-btn primary" href="{{ event.problems }}">{{ '赛后补题' if event.ended else '进入比赛' }}　→</a>{% endif %}
+    </div>
+  </div>
+  {% if page_name != 'homework_detail' and page_name != 'contest_detail' %}
+    <nav class="sj-tabs" aria-label="{{ '作业' if event.hw else '比赛' }}导航">
+      <a href="{{ event.detail }}">{{ '作业详情' if event.hw else '比赛详情' }}</a>
+      {% if event.problems %}<a href="{{ event.problems }}" {% if page_name == 'contest_problemlist' %}aria-current="page"{% endif %}>{{ '赛后补题' if event.ended else '题目' }}</a>{% endif %}
+      {% if event.records %}<a href="{{ event.records }}">查看提交</a>{% endif %}
+      {% if event.score %}<a href="{{ event.score }}" {% if 'scoreboard' in page_name %}aria-current="page"{% endif %}>{{ '作业成绩单' if event.hw else '比赛榜' }}</a>{% endif %}
+      {% if event.questions %}<a href="{{ event.questions }}" {% if page_name == 'contest_clarification' %}aria-current="page"{% endif %}>赛时答疑</a>
+      {% elif event.problems %}<a href="{{ event.problems }}#questions">答疑</a>{% endif %}
+      {% if event.print %}<a href="{{ event.print }}" {% if page_name == 'sitoj_print' %}aria-current="page"{% endif %}>打印</a>{% endif %}
+      {% if event.balloons %}<a href="{{ event.balloons }}" {% if page_name == 'sitoj_balloon' %}aria-current="page"{% endif %}>气球</a>{% endif %}
+      {% if event.roster %}<a href="{{ event.roster }}" {% if page_name == 'contest_user' %}aria-current="page"{% endif %}>参赛者</a>{% endif %}
+      {% if event.staff %}<a href="{{ event.staff }}" {% if page_name == 'contest_manage' %}aria-current="page"{% endif %}>比赛管理</a>{% endif %}
+      {% if event.grades %}<a href="{{ event.grades }}">成绩分析</a>{% endif %}
+    </nav>
+  {% endif %}
+</header>

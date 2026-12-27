@@ -1,0 +1,43 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj sj-public">
+  <div>
+    <section class="sj-card">
+      <div class="sj-public-user">
+        <b class="sj-avatar" aria-hidden="true">{{ name.slice(0,1) }}</b>
+        <div><h2>{{ name }}</h2><span>{{ display + '　·　' if display else '' }}UID {{ uid }}</span></div>
+      </div>
+      {% if bio %}<div class="typo">{{ bio|markdown|safe }}</div>{% endif %}
+      {% if records %}<a class="sj-btn" href="{{ records }}">查看提交</a>{% endif %}
+      {% if handler.user._id == uid %}
+        <a class="sj-btn" href="{{ url('home_settings',category='account') }}">编辑资料</a>
+        <a class="sj-btn" href="{{ url('user_detail',uid=uid) }}">个人中心</a>
+      {% endif %}
+    </section>
+    {% if tags.length %}
+    <section class="sj-card">
+      <h2>知识点</h2>
+      <div class="sj-topics">{% for t in tags %}<a href="{{ t.href }}">{{ t.label }} <b>{{ t.n }}</b></a>{% endfor %}</div>
+    </section>
+    {% endif %}
+  </div>
+  <div>
+    <section class="sj-card">
+      <div class="sj-line"><h2>已通过的题目</h2><small>{{ handler.domain.name }}　·　{{ count }} 道</small></div>
+      {% if problems.length %}
+        <div class="sj-public-list">
+          {% for p in problems %}<a href="{{ p.href }}"><b>{{ p.code }}</b>{{ p.title }}</a>{% endfor %}
+        </div>
+      {% else %}<p class="sj-empty">暂无可查看的题目。</p>{% endif %}
+      {% if previous or next %}<nav class="sj-line sj-record-pager" aria-label="题目分页">
+        {% if previous %}<a class="sj-btn" href="{{ previous }}">上一页</a>{% endif %}第 {{ page }} / {{ pages }} 页
+        {% if next %}<a class="sj-btn" href="{{ next }}">下一页</a>{% endif %}
+      </nav>{% endif %}
+    </section>
+    {% if solutions.length %}<section class="sj-card">
+      <h2>最近发布的题解</h2>
+      <div class="sj-public-list">{% for s in solutions %}<a href="{{ s.href }}">{{ s.title }}　›</a>{% endfor %}</div>
+    </section>{% endif %}
+  </div>
+</div>
+{% endblock %}

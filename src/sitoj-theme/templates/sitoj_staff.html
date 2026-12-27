@@ -1,0 +1,75 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj sj-stack sj-staff">
+  {% if print %}
+    {% if event.active and tsdoc.attend %}
+      <form class="sj-card sj-rules" data-print-request data-sitoj-guard="off" method="post" enctype="multipart/form-data">
+        <div class="sj-line"><h2>提交打印申请</h2><span>仅支持文本文件，最大 1 MB</span></div>
+        <div class="sj-fields">
+          <label>文件名称<input name="title" placeholder="例如 main.cpp" maxlength="96"></label>
+          <label>选择文件<input type="file" name="file" accept="text/*,.cpp,.c,.h,.py,.java,.rs,.go"></label>
+        </div>
+        <label>打印内容<textarea name="content" rows="5" placeholder="直接粘贴代码，或选择一个文件" spellcheck="false"></textarea></label>
+        <div class="sj-line"><button class="sj-btn primary">提交打印申请</button></div>
+      </form>
+    {% endif %}
+    <section class="sj-card" data-queue>
+      <div class="sj-line">
+        <h2>打印任务</h2>
+        <div class="sj-line">
+          {% if event.teacher %}
+            <a href="{{ classic }}">自助打印模式</a>
+            <button class="sj-btn primary" type="button" data-allocate>领取下一份</button>
+          {% endif %}
+          <button type="button" class="sj-btn" data-refresh>刷新</button>
+        </div>
+      </div>
+      <div class="sj-scroll"><table>
+        <thead><tr><th>提交人</th><th>文件名称</th><th>状态</th>{% if event.teacher %}<th>操作</th>{% endif %}</tr></thead>
+        <tbody data-print-list></tbody>
+      </table></div>
+      <p data-queue-empty class="sj-empty">正在获取打印任务…</p>
+    </section>
+    <section class="sj-card" data-paper hidden>
+      <div class="sj-line"><h2></h2><button class="sj-btn" type="button" data-open-print>打印</button></div>
+      <pre></pre>
+    </section>
+  {% else %}
+    <section class="sj-card">
+      <div class="sj-line">
+        <h2>气球配送</h2>
+        <div class="sj-line">
+          <a href="{{ event.balloons }}">全部</a>
+          <a href="?todo=1">待送达</a>
+          <a class="sj-btn" href="{{ classic }}">设置颜色</a>
+        </div>
+      </div>
+      {% if not tdoc.balloon %}<p class="sj-empty">请先为题目设置气球颜色。</p>
+      {% elif bdocs.length %}
+      <div class="sj-scroll">
+        <table>
+          <thead><tr><th>题目</th><th>参赛者</th><th>气球颜色</th><th>配送人</th><th>状态</th></tr></thead>
+          <tbody>
+            {% for task in bdocs %}
+            {% set color = tdoc.balloon[task.pid] %}
+            {% set participant = udict[task.uid] %}
+            <tr>
+              <td><b>{{ utils.getAlphabeticId(tdoc.pids.indexOf(task.pid)) }}　{{ pdict[task.pid].title }}</b>{% if task.first %}<small class="sj-warm">首次通过</small>{% endif %}</td>
+              <td>{{ participant.displayName or participant.uname or task.uid }}</td>
+              <td>{{ color.name or color.color or color or '未设置' }}</td>
+              <td>{{ (udict[task.sent].displayName or udict[task.sent].uname) if task.sent else '—' }}</td>
+              <td>
+                {% if task.sent %}<span class="sj-ok">已送达</span>
+                {% else %}<button type="button" class="sj-btn primary" data-deliver="{{ task._id }}">标记送达</button>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p class="sj-empty">暂无配送任务</p>{% endif %}
+    </section>
+  {% endif %}
+  <div class="sj-feedback" role="status" hidden></div>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj sj-error">
+  <section class="sj-card">
+    {% set status = handler.response.status %}
+    {% set limited = status == 429 or error.name == 'OpcountExceededError' or (error.message and error.message.startsWith('Too frequent operations')) %}
+    <span class="sj-status">{{ status if status >= 400 else 'SitOJ' }}</span>
+    {% if limited %}
+    <h1>操作过于频繁</h1>
+    <p role="alert">请稍后重试。</p>
+    {% else %}
+    <h1>{{ '找不到该页面' if status == 404 else ('暂无访问权限' if status == 403 else '暂时无法完成操作') }}</h1>
+    <p role="alert">{% if error.message == 'NotFoundError' %}请核对链接，或从首页重新进入。{% elif error.message == 'MethodNotAllowedError' %}请从相应页面发起操作。{% else %}{{ _(error.message).formatFromArray(error.params) }}{% endif %}</p>
+    {% endif %}
+    <div class="sj-line">
+      {% if limited and handler.request.method|lower == 'get' %}<a class="sj-btn primary" href="">重新加载</a>
+      {% elif not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}<a class="sj-btn primary" href="{{ url('user_login',query={redirect:handler.request.path}) }}">登录</a>
+      {% else %}<a class="sj-btn primary" href="{{ url('home_domain') }}">我的团队</a>{% endif %}
+      <a class="sj-btn" href="{{ url('homepage',domainId='system') }}">返回首页</a>
+    </div>
+    {% if handler.user.hasPriv(PRIV.PRIV_EDIT_SYSTEM) %}<details><summary>技术信息</summary><code>{{ error.name }}</code></details>{% endif %}
+  </section>
+</div>
+{% endblock %}

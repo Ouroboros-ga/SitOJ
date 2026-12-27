@@ -7,6 +7,7 @@ import {
     PERM,
     PRIV,
     ProblemModel,
+    STATUS,
     SystemModel,
     TrainingModel,
     UserModel,
@@ -111,8 +112,6 @@ function createHydroRosterStore(): RosterStore {
 }
 
 class RosterSyncHandler extends Handler {
-    domain: any;
-
     async prepare({ domainId }: { domainId: string }) {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
         this.domain = await DomainModel.get(domainId);
@@ -165,10 +164,10 @@ class RosterSyncHandler extends Handler {
         this.response.template = 'sitoj_roster_sync.html';
         this.response.body = {
             domain: this.domain,
-            csv,
-            defaultPassword,
+            csv: result ? '' : csv,
+            defaultPassword: result ? '' : defaultPassword,
             canCreateSystemUser,
-            plan,
+            plan: result ? null : plan,
             result,
             errorMessage,
         };
@@ -188,8 +187,6 @@ function getRuleLabel(rule: string): string {
 }
 
 class GradeExportHandler extends Handler {
-    domain: any;
-
     async prepare({ domainId }: { domainId: string }) {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
         this.domain = await DomainModel.get(domainId);
@@ -219,13 +216,14 @@ class GradeExportHandler extends Handler {
 
     async get({ domainId }: { domainId: string }) {
         const { contestItems, groupNames } = await this.loadPageData(domainId);
+        const picked = contestItems.find(c => c.id === this.request.query.tid);
         this.response.template = 'sitoj_grade_export.html';
         this.response.body = {
             domain: this.domain,
             contests: contestItems,
             groups: groupNames,
             selectedGroup: '',
-            selectedTids: [] as string[],
+            selectedTids: picked ? [picked.id] : [],
             weights: {} as Record<string, string>,
             errorMessage: '',
         };
@@ -253,7 +251,7 @@ class GradeExportHandler extends Handler {
             }
         }
 
-        const selectedContests = rawTids
+        const selectedContests = Array.from(new Set(rawTids))
             .map((id) => contestById.get(id))
             .filter((c): c is any => Boolean(c));
 
@@ -275,8 +273,13 @@ class GradeExportHandler extends Handler {
             const selected: ContestSelection[] = [];
             const uidSet = new Set<number>();
 
-            const domainUsers = await DomainModel.getMultiUserInDomain(domainId, { join: true }).toArray();
+            const domainUsers = await DomainModel.getMultiUserInDomain(domainId, { join: true })
+                .project({ uid: 1, role: 1 }).toArray();
+            const staff = new Set((await DomainModel.getRoles(this.domain))
+                .filter(r => BigInt(r.perm) & (PERM.PERM_EDIT_DOMAIN | PERM.PERM_EDIT_HOMEWORK | PERM.PERM_EDIT_CONTEST))
+                .map(r => r._id));
             for (const du of domainUsers) {
+                if (du.uid === this.domain.owner || du.role === 'guest' || staff.has(du.role || 'default')) continue;
                 if (typeof du.uid === 'number' && du.uid > 0) uidSet.add(du.uid);
             }
 
@@ -285,13 +288,16 @@ class GradeExportHandler extends Handler {
                 const rawWeight = payload[`weight_${tidStr}`];
                 const weight = rawWeight === undefined || rawWeight === '' ? 1 : Number(rawWeight);
 
-                const tsdocs = await ContestModel.getMultiStatus(domainId, { docId: tdoc.docId }).toArray();
+                const tsdocs = await ContestModel.getMultiStatus(domainId, { docId: tdoc.docId })
+                    .project({ uid: 1, score: 1, penaltyScore: 1, accept: 1, detail: 1, journal: { $slice: 1 } }).toArray();
                 const statuses: ContestScoreEntry[] = [];
                 for (const ts of tsdocs) {
                     if (typeof ts.uid === 'number' && ts.uid > 0) {
-                        uidSet.add(ts.uid);
+                        if (ts.journal?.length || Object.keys(ts.detail || {}).length) uidSet.add(ts.uid);
                         statuses.push({
                             uid: ts.uid,
+                            submitted: !!ts.journal?.length || !!Object.keys(ts.detail || {}).length,
+                            completed: tdoc.pids.filter((pid: number) => ts.detail?.[pid]?.status === STATUS.STATUS_ACCEPTED).length,
                             score: ts.score,
                             penaltyScore: ts.penaltyScore,
                             accept: ts.accept,
@@ -304,6 +310,7 @@ class GradeExportHandler extends Handler {
                         id: tidStr,
                         title: tdoc.title,
                         rule: tdoc.rule,
+                        assign: tdoc.assign,
                     },
                     weight,
                     statuses,
@@ -324,7 +331,7 @@ class GradeExportHandler extends Handler {
             }
 
             const gradeUsers: GradeUser[] = allUids
-                .map((uid) => {
+                .map((uid): GradeUser | null => {
                     const u = udict[uid];
                     if (!u) return null;
                     return {
@@ -342,9 +349,40 @@ class GradeExportHandler extends Handler {
                 selected,
                 filterGroup,
                 roundDigits: 2,
+                markUnsubmitted: true,
             });
 
-            const dateStr = new Date().toISOString().slice(0, 10);
+            if (payload.action === 'preview') {
+                const columns = selected.map((item, i) => {
+                    const entries = new Map(item.statuses.map(s => [s.uid, s]));
+                    const total = selectedContests[i].pids.length;
+                    const students = result.userIds.filter((_, row) => result.rows[row][i + 4] !== '未分配')
+                        .map(id => entries.get(id));
+                    const submitted = students.filter(s => s?.submitted).length;
+                    const complete = students.filter(s => total && s?.completed === total).length;
+                    return {
+                        label: result.headers[i + 4], id: item.contest.id, total, entries,
+                        submitted, complete, assigned: students.length, missed: students.length - submitted,
+                        percent: students.length ? Math.round(100 * complete / students.length) : 0,
+                    };
+                });
+                const rows = result.rows.map((row, i) => ({
+                    id: row[0], name: row[2], account: row[1], total: row[row.length - 1],
+                    cells: columns.map((c, j) => ({
+                        score: row[j + 4], completed: c.entries.get(result.userIds[i])?.completed || 0,
+                        total: c.total, href: typeof row[j + 4] === 'number' && this.user.hasPerm(PERM.PERM_VIEW_RECORD)
+                            ? this.url('record_main', { query: { uidOrName: result.userIds[i], tid: c.id } }) : '',
+                    })),
+                }));
+                this.response.template = 'sitoj_grade_export.html';
+                this.response.body = {
+                    domain: this.domain, contests: contestItems, groups: groupNames,
+                    selectedGroup: filterGroup, selectedTids: rawTids, weights,
+                    preview: { columns: columns.map(({ entries, ...rest }) => rest), rows, total: result.totalUsers },
+                };
+                return;
+            }
+            const dateStr = moment().tz('Asia/Shanghai').format('YYYY-MM-DD');
             const suffix = filterGroup ? `-${filterGroup}` : '';
             this.binary(result.csvContent, `${domainId}${suffix}-grades-${dateStr}.csv`);
         } catch (err) {
@@ -378,7 +416,7 @@ class TeamWizardHandler extends Handler {
     async get() {
         this.response.template = 'sitoj_team_wizard.html';
         this.response.body = {
-            form: {
+            draft: {
                 domainId: '',
                 name: '',
                 preset: 'course',
@@ -401,8 +439,10 @@ class TeamWizardHandler extends Handler {
             || payload.allowExternalShare === 'on'
             || payload.allowExternalShare === true;
 
+        // Hydro fills args.domainId with the current team, including on /team/create.
+        const requestedId = payload.newTeamId ?? (this.request.body as RequestPayload)?.domainId;
         const form = {
-            domainId: typeof payload.domainId === 'string' ? payload.domainId : '',
+            domainId: typeof requestedId === 'string' ? requestedId : '',
             name: typeof payload.name === 'string' ? payload.name : '',
             preset: typeof payload.preset === 'string' ? payload.preset : 'course',
             bulletin: typeof payload.bulletin === 'string' ? payload.bulletin : '',
@@ -412,10 +452,10 @@ class TeamWizardHandler extends Handler {
         };
 
         const built = buildTeamCreationPlan(form);
-        if (!built.ok) {
+        if (built.ok === false) {
             this.response.template = 'sitoj_team_wizard.html';
             this.response.body = {
-                form,
+                draft: form,
                 createdResult: null,
                 errorMessage: built.error,
             };
@@ -428,7 +468,7 @@ class TeamWizardHandler extends Handler {
             if (existing) {
                 this.response.template = 'sitoj_team_wizard.html';
                 this.response.body = {
-                    form,
+                    draft: form,
                     createdResult: null,
                     errorMessage: `团队 ID「${plan.domainId}」已被占用，请更换其他 ID。`,
                 };
@@ -452,7 +492,7 @@ class TeamWizardHandler extends Handler {
 
             this.response.template = 'sitoj_team_wizard.html';
             this.response.body = {
-                form: {
+                draft: {
                     domainId: '',
                     name: '',
                     preset: plan.preset,
@@ -480,7 +520,7 @@ class TeamWizardHandler extends Handler {
         } catch (err) {
             this.response.template = 'sitoj_team_wizard.html';
             this.response.body = {
-                form,
+                draft: form,
                 createdResult: null,
                 errorMessage: err instanceof Error ? err.message : '创建团队时发生未知错误',
             };
@@ -489,8 +529,6 @@ class TeamWizardHandler extends Handler {
 }
 
 class TrainingBridgeHandler extends Handler {
-    domain: any;
-
     async prepare({ domainId }: { domainId: string }) {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
         this.domain = await DomainModel.get(domainId);
@@ -628,8 +666,15 @@ class TrainingBridgeHandler extends Handler {
             ? this.request.query.targetType.trim().toLowerCase()
             : '';
         const targetType = rawTargetType === 'homework' ? 'homework' : 'contest';
-        const titleSuffix = targetType === 'homework' ? '作业' : '测验';
+        const titleSuffix = targetType === 'homework' ? '作业' : '比赛';
         const { trainings, selected, problemEntries, chapterGroups, targetDomains } = await this.loadBridgeContext(domainId, queryTid);
+        const chapterId = String(this.request.query.chapter || '');
+        const chapter = chapterId && selected?.id === queryTid
+            ? selected.raw.dag?.find(node => String(node._id) === chapterId) : null;
+        if (chapterId) {
+            const ids = new Set(chapter?.pids || []);
+            for (const entry of problemEntries) entry.checked = ids.has(entry.docId);
+        }
         const times = this.buildDefaultTimes();
 
         this.response.template = 'sitoj_training_bridge.html';
@@ -640,11 +685,11 @@ class TrainingBridgeHandler extends Handler {
             problemEntries,
             chapterGroups,
             targetDomains,
-            form: {
+            draft: {
                 targetDomainId: domainId,
                 targetType,
                 rule: 'acm',
-                title: selected ? `${selected.title} - ${titleSuffix}` : '',
+                title: selected ? `${chapter?.title?.split('\n')[0] || selected.title} - ${titleSuffix}` : '',
                 content: '',
                 beginAtDate: times.beginAtDate,
                 beginAtTime: times.beginAtTime,
@@ -698,7 +743,7 @@ class TrainingBridgeHandler extends Handler {
                 problemEntries: ctxData.problemEntries,
                 chapterGroups: ctxData.chapterGroups,
                 targetDomains: ctxData.targetDomains,
-                form: formView,
+                draft: formView,
                 createdEvent: null,
                 errorMessage,
             };
@@ -719,7 +764,7 @@ class TrainingBridgeHandler extends Handler {
             endAtTime: formView.endAtTime,
             hideProblems,
         });
-        if (!validated.ok) {
+        if (validated.ok === false) {
             renderError(validated.error);
             return;
         }
@@ -763,8 +808,8 @@ class TrainingBridgeHandler extends Handler {
                 .filter(Boolean)
                 .map((doc) => this.toProblemSummary(doc));
 
-            if (selectedProblems.length === 0) {
-                renderError('未找到所选题目，请刷新页面后重试。');
+            if (!selectedProblems.length || selectedProblems.length !== data.selectedDocIds.length) {
+                renderError('部分题目无法查看，请刷新页面后重新选题。');
                 return;
             }
 
@@ -880,7 +925,7 @@ class TrainingBridgeHandler extends Handler {
             if (data.targetType === 'homework') {
                 const endAt = moment.tz(`${data.endAtDate} ${data.endAtTime}`, 'YYYY-MM-DD HH:mm', tz);
                 if (!endAt.isValid() || !endAt.isAfter(beginAt)) {
-                    renderError('作业截止时间必须晚于开始时间。');
+                    renderError('截止时间须晚于开始时间。');
                     return;
                 }
                 newTid = await ContestModel.add(
@@ -928,7 +973,7 @@ class TrainingBridgeHandler extends Handler {
                 problemEntries: ctxData.problemEntries,
                 chapterGroups: ctxData.chapterGroups,
                 targetDomains: ctxData.targetDomains,
-                form: formView,
+                draft: formView,
                 createdEvent: {
                     targetType: data.targetType,
                     title: data.title,

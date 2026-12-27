@@ -1,0 +1,29 @@
+{% extends "manage_base.html" %}
+{% block manage_content %}
+<div class="sj sj-stack sj-admin">
+  <section class="sj-card">
+    <div class="sj-line">
+      <div><h2>{{ model.system.get('server.name') or 'SitOJ' }}</h2><div class="sj-note">当前团队　{{ handler.domain.name }}</div></div>
+      <a href="{{ url('manage_setting') }}" class="sj-btn">系统设置</a>
+    </div>
+    <div class="sj-actions">
+      <a class="sj-btn" href="{{ url('manage_user_import') }}">导入用户</a>
+      <a class="sj-btn" href="{{ url('manage_user_priv') }}">用户权限</a>
+      {% if handler.user.hasPriv(PRIV.PRIV_VIEW_ALL_DOMAIN) %}<a class="sj-btn" href="{{ url('home_domain',query={all:true}) }}">团队列表</a>{% endif %}
+    </div>
+  </section>
+  <section class="sj-card">
+    <h2>运行检查</h2>
+    <div id="messages" class="typo" role="log" aria-live="polite"></div>
+  </section>
+  <section class="sj-card">
+    <div class="sj-line">
+      <div><h2>服务管理</h2><p class="sj-note">重启期间，正在使用网站的成员可能暂时断开连接。</p></div>
+      <form method="post" data-sitoj-submit="native" data-confirm="确认重启当前服务？重启期间网站可能暂时无法访问。">
+        <input type="hidden" name="operation" value="restart">
+        <button class="sj-btn">重启服务</button>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

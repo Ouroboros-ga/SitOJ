@@ -45,7 +45,7 @@
           <div class="sitoj-receipt__share">
             <div class="sitoj-receipt__share-head">
               <label for="sitoj-invite-share-text">班级群通知文案</label>
-              <button type="button" id="sitoj-copy-share-btn" class="sitoj-btn sitoj-btn--secondary sitoj-btn--sm">一键复制通知文案</button>
+              <button type="button" id="sitoj-copy-share-btn" class="sitoj-btn sitoj-btn--secondary sitoj-btn--sm">复制通知</button>
             </div>
             <textarea id="sitoj-invite-share-text" rows="2" class="textbox" readonly>{{ createdResult.inviteShareText }}</textarea>
           </div>
@@ -55,28 +55,28 @@
             <a href="{{ createdResult.teamUrl }}" class="sitoj-btn sitoj-btn--primary">进入团队首页</a>
             <a href="{{ createdResult.rosterUrl }}" class="sitoj-btn sitoj-btn--secondary">批量同步花名册</a>
             <a href="{{ createdResult.problemUrl }}" class="sitoj-btn sitoj-btn--secondary">进入团队题库</a>
-            <a href="{{ createdResult.trainingCreateUrl }}" class="sitoj-btn sitoj-btn--secondary">创建题单</a>
+            <a href="{{ createdResult.trainingCreateUrl }}" class="sitoj-btn sitoj-btn--secondary">新建题单</a>
           </div>
         </section>
-        {% endif %}
+        {% else %}
 
         <form method="post" id="sitoj-team-wizard-form" data-sitoj-submit="native" novalidate>
           <div class="sitoj-step-section">
             <div class="sitoj-step-header">
               <span class="sitoj-step-badge" aria-hidden="true">1</span>
-              <h2 class="sitoj-step-title">填写团队标识</h2>
+              <h2 class="sitoj-step-title">团队信息</h2>
             </div>
             <div class="sitoj-form-grid">
               <div>
                 <label for="sitoj-team-name" class="sitoj-form-label">团队名称<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-                <input type="text" id="sitoj-team-name" name="name" value="{{ form.name }}" class="textbox" required maxlength="64" aria-invalid="false" placeholder="例如：2026秋 C语言1班 或 ACM集训队">
+                <input type="text" id="sitoj-team-name" name="name" value="{{ draft.name }}" class="textbox" required maxlength="64" aria-invalid="false" placeholder="例如：2026秋 C语言1班 或 ACM集训队">
                 <div id="sitoj-name-error" class="sitoj-field-error" hidden></div>
               </div>
               <div>
                 <label for="sitoj-team-id" class="sitoj-form-label">团队 ID<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
                 <div class="sitoj-input-group">
-                  <input type="text" id="sitoj-team-id" name="domainId" value="{{ form.domainId }}" class="textbox" required minlength="4" maxlength="32" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" aria-describedby="sitoj-team-id-hint" placeholder="例如：c_2026_1">
-                  <button type="button" id="sitoj-gen-team-id" class="sitoj-btn sitoj-btn--secondary">随机生成建议 ID</button>
+                  <input type="text" id="sitoj-team-id" name="newTeamId" value="{{ draft.domainId }}" class="textbox" required minlength="4" maxlength="32" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" aria-describedby="sitoj-team-id-hint" placeholder="例如：c_2026_1">
+                  <button type="button" id="sitoj-gen-team-id" class="sitoj-btn sitoj-btn--secondary">生成 ID</button>
                 </div>
                 <p id="sitoj-team-id-hint" class="sitoj-field-hint">4~32 位，以英文字母开头，仅支持字母、数字与下划线，且不能为 system。</p>
                 <div id="sitoj-id-error" class="sitoj-field-error" hidden></div>
@@ -87,81 +87,63 @@
           <div class="sitoj-step-section">
             <div class="sitoj-step-header">
               <span class="sitoj-step-badge" aria-hidden="true">2</span>
-              <h2 class="sitoj-step-title">选择场景预设</h2>
+              <h2 class="sitoj-step-title">团队类型</h2>
             </div>
 
             <fieldset class="sitoj-fieldset">
-              <legend class="sitoj-visually-hidden">选择团队场景预设</legend>
+              <legend class="sitoj-visually-hidden">选择团队类型</legend>
               <div class="sitoj-preset-grid">
-                <label class="sitoj-preset-card{% if form.preset == 'course' %} is-selected{% endif %}">
+                <label class="sitoj-preset-card{% if draft.preset == 'course' %} is-selected{% endif %}">
                   <span class="sitoj-preset-card__head">
                     <span class="sitoj-preset-card__title">
-                      <input type="radio" name="preset" value="course" {% if form.preset == 'course' %}checked{% endif %}>
+                      <input type="radio" name="preset" value="course" {% if draft.preset == 'course' %}checked{% endif %}>
                       课程教学
                     </span>
                     <span class="sitoj-badge sitoj-badge--primary">推荐</span>
                   </span>
-                  <p class="sitoj-preset-card__desc">适合课堂教学与课后作业，外人无法浏览题目与榜单。</p>
-                  <ul class="sitoj-preset-card__list">
-                    <li>私有空间，仅本班成员可见</li>
-                    <li>自动创建 <code class="sitoj-code">student</code> 角色</li>
-                    <li>默认开启团队邀请码加入</li>
-                    <li>禁止外部团队引用题目</li>
-                  </ul>
+                  <p class="sitoj-preset-card__desc">授课、布置作业与查看班级成绩。</p>
                 </label>
 
-                <label class="sitoj-preset-card{% if form.preset == 'team' %} is-selected{% endif %}">
+                <label class="sitoj-preset-card{% if draft.preset == 'team' %} is-selected{% endif %}">
                   <span class="sitoj-preset-card__head">
                     <span class="sitoj-preset-card__title">
-                      <input type="radio" name="preset" value="team" {% if form.preset == 'team' %}checked{% endif %}>
+                      <input type="radio" name="preset" value="team" {% if draft.preset == 'team' %}checked{% endif %}>
                       集训 / 出题组
                     </span>
-                    <span class="sitoj-badge sitoj-badge--warning">严格防泄题</span>
+                    <span class="sitoj-badge sitoj-badge--warning">私有</span>
                   </span>
-                  <p class="sitoj-preset-card__desc">适合竞赛集训队与命题组内部协作打磨题目。</p>
-                  <ul class="sitoj-preset-card__list">
-                    <li>严格私有，外部人员不可见</li>
-                    <li>创建 <code class="sitoj-code">member</code> 与 <code class="sitoj-code">setter</code> 角色</li>
-                    <li>默认关闭自助加入</li>
-                    <li>强制禁止外部引用防泄题</li>
-                  </ul>
+                  <p class="sitoj-preset-card__desc">团队内部训练和共同出题。</p>
                 </label>
 
-                <label class="sitoj-preset-card{% if form.preset == 'public' %} is-selected{% endif %}">
+                <label class="sitoj-preset-card{% if draft.preset == 'public' %} is-selected{% endif %}">
                   <span class="sitoj-preset-card__head">
                     <span class="sitoj-preset-card__title">
-                      <input type="radio" name="preset" value="public" {% if form.preset == 'public' %}checked{% endif %}>
+                      <input type="radio" name="preset" value="public" {% if draft.preset == 'public' %}checked{% endif %}>
                       公开练习区
                     </span>
                     <span class="sitoj-badge sitoj-badge--neutral">开放</span>
                   </span>
-                  <p class="sitoj-preset-card__desc">保留平台默认公开权限，适合专题交流与公共题单。</p>
-                  <ul class="sitoj-preset-card__list">
-                    <li>所有注册用户可浏览练习</li>
-                    <li>沿用平台默认角色权限</li>
-                    <li>支持按需开启外部题目引用</li>
-                    <li>支持自助加入或凭码加入</li>
-                  </ul>
+                  <p class="sitoj-preset-card__desc">面向全校开放题目和题单。</p>
                 </label>
               </div>
             </fieldset>
 
             <div class="sitoj-config-preview" aria-live="polite">
               <div class="sitoj-config-preview__item">
-                <span class="sitoj-config-preview__label">访问控制</span>
-                <span id="sitoj-preview-visibility" class="sitoj-config-preview__value">私有（仅成员可见）</span>
+                <span class="sitoj-config-preview__label">可见范围</span>
+                <span id="sitoj-preview-visibility" class="sitoj-config-preview__value">仅本团队可见</span>
               </div>
               <div class="sitoj-config-preview__item">
-                <span class="sitoj-config-preview__label">自动创建角色</span>
-                <span id="sitoj-preview-roles" class="sitoj-config-preview__value">student</span>
+                <span class="sitoj-config-preview__label">成员角色</span>
+                <span id="sitoj-preview-roles" class="sitoj-config-preview__value">学生</span>
               </div>
               <div class="sitoj-config-preview__item">
                 <span class="sitoj-config-preview__label">加入方式</span>
-                <span id="sitoj-preview-join" class="sitoj-config-preview__value">团队邀请码自助加入</span>
+                <span id="sitoj-preview-join" class="sitoj-config-preview__value">凭邀请码加入</span>
               </div>
               <div class="sitoj-config-preview__item">
-                <span class="sitoj-config-preview__label">题目外引策略</span>
-                <span id="sitoj-preview-share" class="sitoj-config-preview__value">禁止外部团队引用</span>
+                <span class="sitoj-config-preview__label">题目引用</span>
+                <span id="sitoj-preview-share" class="sitoj-config-preview__value">仅本团队使用</span>
               </div>
             </div>
           </div>
@@ -175,39 +157,40 @@
             <div class="sitoj-form-grid">
               <div>
                 <label class="checkbox">
-                  <input type="checkbox" id="sitoj-enable-invite" name="enableInviteCode" value="1" {% if form.enableInviteCode %}checked{% endif %}>
-                  开启团队邀请码自助加入
+                  <input type="checkbox" id="sitoj-enable-invite" name="enableInviteCode" value="1" {% if draft.enableInviteCode %}checked{% endif %}>
+                  凭邀请码加入
                 </label>
-                <p class="sitoj-field-hint">关闭后仅管理员可通过「花名册同步」或「成员管理」添加成员。</p>
+                <p class="sitoj-field-hint">关闭后，私有团队由管理员添加成员，公开团队可自主加入。</p>
               </div>
               <div id="sitoj-invite-code-wrap">
                 <label for="sitoj-invite-code" class="sitoj-form-label">邀请码（4~64 位字母或数字）</label>
                 <div class="sitoj-input-group">
-                  <input type="text" id="sitoj-invite-code" name="inviteCode" value="{{ form.inviteCode }}" class="textbox" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" placeholder="留空自动生成 8 位随机码">
+                  <input type="text" id="sitoj-invite-code" name="inviteCode" value="{{ draft.inviteCode }}" class="textbox" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" placeholder="留空自动生成 8 位随机码">
                   <button type="button" id="sitoj-gen-invite-code" class="sitoj-btn sitoj-btn--secondary">换一个</button>
                 </div>
                 <div id="sitoj-invite-error" class="sitoj-field-error" hidden></div>
               </div>
             </div>
 
-            <div id="sitoj-public-share-wrap" class="sitoj-mb-md{% if form.preset != 'public' %} sitoj-hidden{% endif %}" style="margin-top: 0.9rem;">
+            <div id="sitoj-public-share-wrap" class="sitoj-mb-md{% if draft.preset != 'public' %} sitoj-hidden{% endif %}" style="margin-top: 0.9rem;">
               <label class="checkbox">
-                <input type="checkbox" id="sitoj-allow-share" name="allowExternalShare" value="1" {% if form.allowExternalShare %}checked{% endif %}>
-                允许其他团队引用本团队题目（仅公开团队建议勾选）
+                <input type="checkbox" id="sitoj-allow-share" name="allowExternalShare" value="1" {% if draft.allowExternalShare %}checked{% endif %}>
+                允许其他团队引用题目
               </label>
             </div>
 
             <div style="margin-top: 1rem;">
               <label for="sitoj-team-bulletin" class="sitoj-form-label">团队公告（选填）</label>
-              <textarea id="sitoj-team-bulletin" name="bulletin" rows="4" class="textbox" placeholder="留空将根据所选场景自动生成默认欢迎公告">{{ form.bulletin }}</textarea>
+              <textarea id="sitoj-team-bulletin" name="bulletin" rows="4" class="textbox" placeholder="留空将自动生成欢迎公告">{{ draft.bulletin }}</textarea>
             </div>
 
             <div class="sitoj-action-row">
-              <button type="submit" class="sitoj-btn sitoj-btn--primary">一键创建团队</button>
-              <a href="/domain/create" class="sitoj-meta-note" style="margin: 0;">或使用 Hydro 原生创建表单</a>
+              <button type="submit" class="sitoj-btn sitoj-btn--primary">创建团队</button>
+              <a href="{{ url('home_domain_create') }}" class="sitoj-meta-note" style="margin: 0;">自定义团队设置</a>
             </div>
           </div>
         </form>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -323,18 +306,18 @@
     if (shareWrap) shareWrap.classList.toggle('sitoj-hidden', preset !== 'public');
 
     if (pvVis) {
-      pvVis.textContent = preset === 'public' ? '公开（可浏览练习）' : (preset === 'team' ? '严格私有（仅内部）' : '私有（仅成员可见）');
+      pvVis.textContent = preset === 'public' ? '公开（可浏览练习）' : (preset === 'team' ? '仅本团队可见' : '仅本团队可见');
     }
     if (pvRoles) {
-      pvRoles.textContent = preset === 'public' ? '平台默认角色' : (preset === 'team' ? 'member / setter' : 'student（兼容花名册）');
+      pvRoles.textContent = preset === 'public' ? '平台默认角色' : (preset === 'team' ? '成员、出题人' : '学生');
     }
     if (pvJoin) {
-      if (inviteOn) pvJoin.textContent = '凭团队邀请码自助加入';
-      else pvJoin.textContent = preset === 'public' ? '任意注册用户可加入' : '仅管理员拉人/导入';
+      if (inviteOn) pvJoin.textContent = '凭邀请码加入';
+      else pvJoin.textContent = preset === 'public' ? '登录后自主加入' : '管理员添加';
     }
     if (pvShare) {
       if (preset === 'public' && allowShareCb && allowShareCb.checked) pvShare.textContent = '允许所有团队引用';
-      else pvShare.textContent = '禁止外部团队引用';
+      else pvShare.textContent = '仅本团队使用';
     }
   }
 

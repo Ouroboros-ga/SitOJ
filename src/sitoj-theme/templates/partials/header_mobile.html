@@ -1,0 +1,10 @@
+<div class="header--mobile">
+  <div class="row"><div class="columns clearfix">
+    <div class="float-left"><a class="header--mobile__domain" href="{{ url('homepage') }}"><img src="/sitoj-logo.png" alt="" width="30" height="30">SitOJ</a></div>
+    {% if handler.domain._id != 'system' %}<a href="{{ url('home_domain') }}" class="sj-mobile-team">{{ handler.domain.name }}</a>{% endif %}
+    <div class="float-right sj-mobile-actions">
+      {% if handler.user.hasPerm(perm.PERM_VIEW_PROBLEM) %}<a href="{{ url('problem_main') }}" data-site-search aria-label="搜索题目或用户"><span class="icon icon-search" aria-hidden="true"></span></a>{% endif %}
+      {% include "partials/hamburger.html" %}
+    </div>
+  </div></div>
+</div>

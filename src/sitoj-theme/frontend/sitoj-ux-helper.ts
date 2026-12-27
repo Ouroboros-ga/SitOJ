@@ -67,12 +67,12 @@ function enhanceDomainCreatePage(): void {
         callout.setAttribute(INJECTED_ATTR, 'domain-create-callout');
 
         const content = makeEl('div', 'sitoj-callout__content');
-        const title = makeEl('strong', 'sitoj-callout__title', '推荐使用「一键创建团队」向导');
-        const desc = makeEl('p', 'sitoj-callout__desc', '自动完成教学班/集训组私有权限、成员角色与邀请码配置，省去手动勾选数十项权限。');
+        const title = makeEl('strong', 'sitoj-callout__title', '按类型创建团队');
+        const desc = makeEl('p', 'sitoj-callout__desc', '选择团队类型后可设置成员权限和邀请码。');
         content.append(title, desc);
 
         const actions = makeEl('div', 'sitoj-callout__actions');
-        const link = makeEl('a', 'sitoj-btn sitoj-btn--primary sitoj-btn--sm', '打开一键创建向导');
+        const link = makeEl('a', 'sitoj-btn sitoj-btn--primary sitoj-btn--sm', '创建团队');
         link.href = '/team/create';
         actions.appendChild(link);
 
@@ -125,10 +125,10 @@ function enhanceDomainDashboardPage(): void {
         {
             num: '1',
             title: '准备题目',
-            desc: '维护本团队专属题库，或从公共大厅引入现成题目。',
+            desc: '维护本团队专属题库，或从公开题库引入现成题目。',
             links: [
                 { label: '团队题库', href: `${prefix}/p` },
-                { label: '从公共大厅引入', href: '/d/system/p' },
+                { label: '从公开题库引入', href: '/d/system/p' },
             ],
         },
         {
@@ -136,7 +136,7 @@ function enhanceDomainDashboardPage(): void {
             title: '加入成员',
             desc: '批量导入学号名单，或向学生发放团队邀请码自助入队。',
             links: [
-                { label: '花名册同步', href: `${prefix}/domain/roster-sync` },
+                { label: '花名册', href: `${prefix}/domain/roster-sync` },
                 { label: '邀请码与加入方式', href: `${prefix}/domain/join_applications` },
             ],
         },
@@ -145,17 +145,17 @@ function enhanceDomainDashboardPage(): void {
             title: '发布任务',
             desc: '编排章节题单，并可直接转为比赛或课程作业。',
             links: [
-                { label: '创建题单', href: `${prefix}/training/create` },
-                { label: '题单转比赛/作业', href: `${prefix}/domain/training-to-contest` },
+                { label: '新建题单', href: `${prefix}/training/create` },
+                { label: '题单转为作业或比赛', href: `${prefix}/domain/training-to-contest` },
                 { label: '布置作业', href: `${prefix}/homework/create` },
             ],
         },
         {
             num: '4',
             title: '导出成绩',
-            desc: '按权重汇总多场作业与比赛，一键导出 Excel 兼容表。',
+            desc: '按权重汇总多场作业与比赛，导出成绩单。',
             links: [
-                { label: '课程总成绩汇总', href: `${prefix}/domain/grade-export` },
+                { label: '成绩单', href: `${prefix}/domain/grade-export` },
             ],
         },
     ];
@@ -211,6 +211,7 @@ function canManageCurrentTraining(): boolean {
 }
 
 function enhanceTrainingDetailPage(): void {
+    if (document.querySelector('[data-view="training"]')) return;
     const tid = extractTrainingIdFromPath(window.location.pathname);
     if (!tid) return;
     if (!canManageCurrentTraining()) return;
@@ -226,12 +227,12 @@ function enhanceTrainingDetailPage(): void {
     header.appendChild(title);
 
     const body = makeEl('div', 'section__body sitoj-bridge-panel__body');
-    const desc = makeEl('p', 'sitoj-bridge-panel__desc', '将本题单题目一键带入比赛或作业，支持跨团队引用与赛前隐藏防泄题。');
+    const desc = makeEl('p', 'sitoj-bridge-panel__desc', '选择章节和题目，预览后发布。');
 
     const actions = makeEl('div', 'sitoj-bridge-panel__actions');
-    const contestBtn = makeEl('a', 'sitoj-btn sitoj-btn--primary sitoj-btn--block', '用本题单创建比赛');
+    const contestBtn = makeEl('a', 'sitoj-btn sitoj-btn--primary sitoj-btn--block', '转为比赛');
     contestBtn.href = buildTrainingBridgeUrl(prefix, tid, 'contest');
-    const hwBtn = makeEl('a', 'sitoj-btn sitoj-btn--secondary sitoj-btn--block', '用本题单布置作业');
+    const hwBtn = makeEl('a', 'sitoj-btn sitoj-btn--secondary sitoj-btn--block', '转为作业');
     hwBtn.href = buildTrainingBridgeUrl(prefix, tid, 'homework');
 
     actions.append(contestBtn, hwBtn);
@@ -271,7 +272,7 @@ function enhanceEventCreateOrEditPage(page: string): void {
                 dispatchValueEvents(titleInput);
             }
             if (applied && prefill.pidCount > 0) {
-                showToast(`已自动填入来自题单的 ${prefill.pidCount} 道题目，请确认时间与赛制后提交`, 'success');
+                showToast(`已加入 ${prefill.pidCount} 道题目，请核对后发布。`, 'success');
             }
         }
     }
@@ -280,7 +281,7 @@ function enhanceEventCreateOrEditPage(page: string): void {
         'form input[name="pids"], form textarea[name="pids"]',
     );
     if (pidsField) {
-        const bridgeLink = makeEl('a', 'sitoj-inline-link', '通过题单转比赛/作业可视化勾选带入');
+        const bridgeLink = makeEl('a', 'sitoj-inline-link', '从题单选择');
         bridgeLink.href = `${prefix}/domain/training-to-contest`;
         appendHintAfterControl(pidsField, 'event-pids', [
             '多道题用英文逗号分隔，也可先 ',
@@ -369,7 +370,7 @@ function enhanceTrainingEditPage(): void {
 
     formatBtn.addEventListener('click', () => {
         const res = formatAndValidateDagJson(dagField.value);
-        if (!res.ok) {
+        if (res.ok === false) {
             showToast(res.error, 'error');
             dagField.focus();
             return;

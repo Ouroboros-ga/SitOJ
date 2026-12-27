@@ -1,0 +1,50 @@
+{% extends "layout/wiki_base.html" %}
+{% block wiki_content %}
+<div class="sj sj-stack sj-help">
+  <section class="sj-card" data-heading-extract-to="#menu-item-wiki_help">
+    <h2 id="domain" data-heading>加入团队</h2>
+    <p>打开<a href="{{ url('home_domain') }}#join">我的团队</a>，填写团队 ID。需要邀请码时，请使用教师提供的邀请码。加入后即可切换课程班和集训队。</p>
+    <p>公开练习的文本代码对全校登录用户可见。团队练习、作业和比赛的代码由团队分别管理，在做题页和提交详情查看「代码可见范围」。</p>
+  </section>
+  <section class="sj-card" data-heading-extract-to="#menu-item-wiki_help">
+    <h2 id="training" data-heading>题库与题单</h2>
+    <p>在<a href="{{ url('problem_main') }}">题库</a>搜索名称或编号，可以同时筛选难度、知识点和完成状态。「错题本」保留尝试过但尚未通过的题目。</p>
+    <p>在<a href="{{ url('training_main') }}">题单</a>中按章节练习。完成前置章节后即可继续后续题目。</p>
+    <h3 id="io">输入与输出</h3>
+    <p>按题面要求读入数据并输出答案。点击「填入样例」后可以修改输入，再点击「试运行」。只有「提交代码」才会产生正式提交。</p>
+    <h3 id="compiler">语言与编译器</h3>
+    <p>在<a href="{{ url('status') }}">服务状态</a>查看编译命令和已上报的编译器版本。可选择的语言以当前题目为准。</p>
+  </section>
+  <section class="sj-card" data-heading-extract-to="#menu-item-wiki_help">
+    <h2 id="status" data-heading>评测结果</h2>
+    <dl>
+      <dt>已通过 AC</dt><dd>所有必需的测试点均通过。</dd>
+      <dt>答案错误 WA</dt><dd>核对输出格式，检查空输入、重复值和取值边界。</dd>
+      <dt id="ce">编译错误 CE</dt><dd>在提交详情查看编译信息，检查所选语言和程序语法。</dd>
+      <dt>运行错误 RE</dt><dd>检查数组越界、除零和递归深度。</dd>
+      <dt id="limits">超出时间限制 TLE</dt><dd>结合题面给出的数据范围，检查循环次数与算法复杂度。</dd>
+      <dt>超出内存限制 MLE</dt><dd>核对数组规模和程序运行期间分配的内存。</dd>
+      <dt>系统错误 SE</dt><dd>保留提交详情链接，联系教师或管理员。</dd>
+    </dl>
+  </section>
+  <section class="sj-card" data-heading-extract-to="#menu-item-wiki_help">
+    <h2 id="homework" data-heading>作业与比赛</h2>
+    <p>从<a href="{{ url('homework_main',domainId='system') }}">作业</a>查看各门课程的任务。领取后，从作业详情打开题目。直接在题库练习不会计入作业成绩。</p>
+    <p>允许补交的作业会列出作业截止时间、补交截止时间和补交计分规则。教师允许成员互看代码时，仍须等补交结束。</p>
+    <h3 id="contest">比赛</h3>
+    <p>报名后，在指定时间进入比赛。比赛榜按赛制计算，封榜期间部分结果会暂时隐藏。赛后补题计入新的练习记录。</p>
+    <p id="acratio">在<a href="{{ url('ranking') }}">排行榜</a>查看做题榜、过题榜和统计规则。个人练习记录可以汇总多个团队，全校榜只统计公开练习。</p>
+  </section>
+  <section class="sj-card" data-heading-extract-to="#menu-item-wiki_help">
+    <h2 id="upload" data-heading>教师出题与发布</h2>
+    <p>在教师端选择团队，打开「题目管理」新建题目。核对题面与样例，填写测试点或上传数据包，提交参考程序验证。新建题目默认在题库隐藏。</p>
+    <p>打开「作业管理」选择题目，设置分组、时间和计分规则。预览无误后发布作业。复用题单时，在对应章节选择「本章转为作业」。</p>
+    <p>在「成绩分析」中选择作业或比赛、指定分组和权重，再预览并导出成绩单。</p>
+    <div class="sj-shortcuts"><a href="?classic=1#upload">数据包格式</a><a id="markdown" href="?classic=1#markdown">Markdown 语法</a><a id="rp" href="?classic=1#rp">比赛积分</a><a id="pbmdiff" href="?classic=1#pbmdiff">难度算法</a></div>
+  </section>
+  <section class="sj-card" data-heading-extract-to="#menu-item-wiki_help">
+    <h2 id="lostpass" data-heading>账号与登录</h2>
+    <p>{% if model.system.get('smtp.user') %}可用注册邮箱<a href="{{ url('user_lostpass') }}">重置密码</a>。无法接收邮件时，请联系管理员。{% else %}本站未启用邮件找回。忘记密码时，请联系管理员。{% endif %}</p>
+  </section>
+</div>
+{% endblock %}

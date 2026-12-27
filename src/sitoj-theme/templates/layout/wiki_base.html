@@ -1,0 +1,16 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj-shell sj-support">
+  <aside class="sj-rail" aria-label="帮助与服务">
+    <h2>帮助与服务</h2>
+    <div class="section side">
+      <ol class="menu">
+        {{ sidemenu.render_item('help', 'wiki_help', label='使用帮助') }}
+        {{ sidemenu.render_item('info', 'wiki_about', label='关于 SitOJ') }}
+        {{ sidemenu.render_item(null, 'status', label='服务状态') }}
+      </ol>
+    </div>
+  </aside>
+  <div class="sj-panel">{% block wiki_content %}{% endblock %}</div>
+</div>
+{% endblock %}

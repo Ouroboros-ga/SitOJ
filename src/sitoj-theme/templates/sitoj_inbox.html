@@ -1,0 +1,23 @@
+{% extends "layout/home_base.html" %}
+{% block home_content %}
+{{ set(UserContext, 'unreadMsg', 0) }}
+<header class="sj sj-line sj-heading">
+  <h1>通知</h1>
+  <a href="{{ url('home_messages') }}">刷新</a>
+</header>
+<section class="sj sj-card sj-inbox">
+  {% for entry in entries %}
+  <article>
+    <div class="sj-line"><b>{{ entry.sender }}</b><time>{{ entry.date }}</time></div>
+    <p>{{ entry.text }}</p>
+    {% if entry.url %}<a href="{{ entry.url }}">查看详情　›</a>{% endif %}
+  </article>
+  {% else %}
+    <div class="sj-empty"><h2><i data-symbol="bell"></i>暂无通知</h2><a href="{{ url('homepage') }}">返回首页</a></div>
+  {% endfor %}
+  {% if previous or next %}<nav class="sj-line" aria-label="通知翻页">
+    {% if previous %}<a href="?page={{ previous }}">上一页</a>{% endif %}
+    {% if next %}<a href="?page={{ next }}">下一页</a>{% endif %}
+  </nav>{% endif %}
+</section>
+{% endblock %}

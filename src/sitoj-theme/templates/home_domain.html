@@ -1,0 +1,46 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj" data-view="teams">
+  <header class="sj-line sj-heading">
+    <div><h1>{{ '团队列表' if handler.request.query.all else '我的团队' }}</h1></div>
+    <div class="sj-line">
+      {% if handler.user.hasPriv(PRIV.PRIV_CREATE_DOMAIN) %}
+        {% set wizard = url('sitoj_team_wizard') %}
+        <a href="{{ wizard if wizard and wizard != '#' else url('home_domain_create') }}" class="sj-btn">创建团队</a>
+      {% endif %}
+      <a class="sj-btn primary" href="#join" data-join>加入团队</a>
+    </div>
+  </header>
+  <form class="sj-card sj-join" id="join" action="{{ url('domain_join') }}" method="get">
+    <label>团队 ID <input name="target" required autocomplete="off" placeholder="输入教师提供的团队 ID"></label>
+    <button class="sj-btn primary">下一步</button>
+  </form>
+  <div class="sj-team-grid">
+    {% for d in ddocs %}
+      <section class="sj-card">
+        <div class="sj-line">
+          <span class="sj-avatar" aria-hidden="true">{{ d.name.slice(0,1) }}</span>
+          {% set labels = {student:'学生', teacher:'教师', coach:'教练', guest:'访客', default:'成员', admin:'管理员'} %}
+          <div class="sj-grow"><h2><a href="{{ url('homepage',domainId=d._id) }}">{{ d.name }}</a></h2><span>{{ d._id }}　·　{{ '负责人' if d.owner == handler.user._id else ('管理员' if canManage[d._id] else (labels[role[d._id]] or role[d._id])) }}</span></div>
+          <span data-star-action="?id={{ d._id }}" data-star="{{ handler.user.pinnedDomains.includes(d._id) }}" title="置顶团队"></span>
+        </div>
+        <div class="sj-shortcuts">
+          <a href="{{ url('homework_main',domainId=d._id) }}">作业</a>
+          <a href="{{ url('training_main',domainId=d._id) }}">题单</a>
+          <a href="{{ url('record_main',domainId=d._id) }}">查看提交</a>
+          <a href="{{ url('ranking',domainId=d._id) }}">{{ '全校榜' if d._id == 'system' else '团队榜' }}</a>
+        </div>
+        <div class="sj-line">
+          <a class="sj-btn" href="{{ url('homepage',domainId=d._id) }}">进入{{ '首页' if d._id == 'system' else '团队' }}　→</a>
+          {% if canManage[d._id] %}<a href="{{ url('sitoj_teaching',domainId=d._id) }}">教师端</a>{% endif %}
+          {% if d._id != 'system' and d.owner != handler.user._id and not handler.request.query.all %}
+          <form method="post" data-confirm="退出“{{ d.name }}”后将失去团队内的访问权限，确定退出？">
+            <input type="hidden" name="operation" value="leave"><input type="hidden" name="id" value="{{ d._id }}">
+            <button type="submit" class="sj-link-quiet">退出团队</button>
+          </form>{% endif %}
+        </div>
+      </section>
+    {% else %}<p class="sj-empty">还没有加入团队</p>{% endfor %}
+  </div>
+</div>
+{% endblock %}

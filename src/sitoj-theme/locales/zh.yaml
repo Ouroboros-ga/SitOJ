@@ -1,18 +1,18 @@
-'{0} is a moderator of this domain.': '{0}是这个团队的管理者之一。'
+'{0} is a moderator of this domain.': '{0} 是团队管理员。'
 'Role {1} already exists in domain {0}.': '团队 {0} 中已存在角色 {1}。'
-'The domain owner:': 团队所有者：
+'The domain owner:': 团队所有者
 All Training Plans: 所有题单
-Allowed langs: 团队内允许使用的提交语言
-Any user is allowed to join this domain with an invitation code: 任意用户都可以通过邀请码加入此团队
-Any user is allowed to join this domain: 任意用户都可以加入此团队
-By clicking the button, you will become a member of the domain {0}.: 点击按钮，您将成为团队 {0} 的成员。
+Allowed langs: 可用编程语言
+Any user is allowed to join this domain with an invitation code: 可凭邀请码加入团队
+Any user is allowed to join this domain: 可直接加入团队
+By clicking the button, you will become a member of the domain {0}.: 确认加入团队 {0}？
 'Confirm deleting this domain? This action cannot be undone.': '确认删除此团队？此操作无法撤销。'
 Copy Problem: 引入题目到团队
 Copy Problems: 引入题目到团队
 Copy Selected: 引入选中题目到团队
 Create Domain: 创建团队
-Create Training Plan: 创建题单
-Create training plans: 创建题单
+Create Training Plan: 新建题单
+Create training plans: 新建题单
 current domain: 当前团队
 Delete Domain: 删除团队
 Destination Domain: 目标团队
@@ -20,7 +20,7 @@ Domain {0} already exists.: 团队 {0} 已经存在。
 Domain {0} is bulit-in and cannot be modified.: 团队 {0} 为内置，不可修改。
 Domain {0} not found.: 团队 {0} 不存在。
 Domain ID: 团队 ID
-Domain Settings: 团队设置
+Domain Settings: 团队偏好
 domain_create: 创建团队
 domain_dashboard: 团队管理
 domain_edit: 编辑团队资料
@@ -34,39 +34,39 @@ Edit Domain: 编辑团队
 Edit own training plans: 修改自己的题单
 Edit training plans: 修改题单
 Enroll Training: 参加题单
-Failed to join the domain. You are already a member.: 加入团队失败，您已是该团队的成员。
+Failed to join the domain. You are already a member.: 已是该团队成员。
 Have ALL PERMISSIONS in this domain: 在此团队中拥有全部权限
-home_domain_account: 当前团队的设置
+home_domain_account: 团队偏好
 home_domain_create: 创建团队
 home_domain: 我的团队
 In following training plans: 在下列题单中
 Join Domain to Create a Discussion: 加入团队后创建讨论
-Join Domain to Submit: 加入团队后递交
+Join Domain to Submit: 加入团队后提交
 Join Domain: 加入团队
-Login to join training plan: 登录以参加题单
+Login to join training plan: 登录后参加题单
 manage_join_applications: 加入团队设置
 My Domains: 我的团队
-New Training Plan: 新题单
-No user is allowed to join this domain: 没有用户可以自助加入此团队
-page.training_detail.invalid_when_not_enrolled: 未参加题单时您不能查看题目详情。
-page.training_detail.see_other_user_detail: 您正在查看用户 {0} 的题单详情。
+New Training Plan: 新建题单
+No user is allowed to join this domain: 暂不开放自行加入
+page.training_detail.invalid_when_not_enrolled: 参加题单后可打开题目。
+page.training_detail.see_other_user_detail: 正在查看 {0} 的题单进度。
 perm_training: 题单
 Pin training plans: 置顶题单
-Selected users have been removed from the domain.: 所选用户已从此团队中移除。
+Selected users have been removed from the domain.: 已将所选成员移出团队。
 setting_domain: 团队设置
 'Share problem with domain (* for any)': '允许引用该团队题目的团队（* 表示所有团队均允许）'
 Sorry, there are no training plans.: 目前没有题单。
-Sorry, there are no users in this domain.: 对不起，此团队中没有用户。
-Some problems in the training are missing or you do not have permission to view them.: 题单中某些题目缺失或您没有权限查看。
+Sorry, there are no users in this domain.: 团队暂无成员。
+Some problems in the training are missing or you do not have permission to view them.: 部分题目无法查看，请联系教师。
 The group to join when user joining the domain.: 加入团队时自动加入的分组。
-The invitation code to enter to successfully join the domain. You can only use letters and numbers in the code and it should not be longer than 64 characters.: 加入此团队的邀请码。您只能使用字母和数字，并且不能长于 64 个字符。
-The link is either invalid or expired.: 加入团队链接无效或已过期。
+The invitation code to enter to successfully join the domain. You can only use letters and numbers in the code and it should not be longer than 64 characters.: 邀请码限字母和数字，最长 64 位。
+The link is either invalid or expired.: 链接无效或已过期。
 The role to assign when user joining the domain.: 用户加入此团队时分配的角色。
 The user is already a member of the domain.: 该用户已是团队的成员。
 Their account will not be deleted and they will be with the guest role until they re-join the domain.: 他们的账号不会被删除，并且之后将以访客身份访问，直到他们重新加入团队。
 'To join the domain, users can click the "Join Domain" button on "My Domain" page.': '要加入团队，用户可以点击“我的团队”页面中的“加入团队”按钮。'
 Training requirement is not satisfied.: 不满足题单前置条件。
-training_create: 创建题单
+training_create: 新建题单
 training_detail: 题单详情
 training_edit: 编辑题单
 training_files: 题单文件
@@ -79,19 +79,271 @@ Users will have to manually join the domain first before selected roles can be a
 Users with those roles will be removed from the domain.: 拥有这些角色的用户将从此团队中移除。
 Valid for registered users who are not members of the domain: 对团队外注册用户有效
 View domain user private info: 显示团队中用户的私有信息
-View Owned Training Plans: 查看自己的题单
+View Owned Training Plans: 查看我的题单
 View this domain: 查看此团队
 View training plans: 查看题单
 View Training: 查看题单
 'What is domain?': 什么是团队？
 "What's domain?": 什么是团队？
-With this feature, you can copy problems that you can view from a domain to some other domain. Their title, content, tags and categories will be copied. However, their test data are not copied directly.: 您可以通过这个功能将某团队下您能查看的题目引入到其他团队中，题目的标题、描述、标签与分类将被复制过来。但是测试数据不会被直接复制。
-You are banned by the domain moderator.: 您被该团队的管理员封禁。
-You can create your own training plans and share them with others.: 您可以创建您自己的题单并且与他人分享。
-You cannot visit this domain.: 您不能访问此团队。
-You don't have the required permission ({0}) in this domain.: 您在该团队中无相应权限 ({0})。
-You don't own any domain and don't have privilege to create domain.: 您不拥有任何团队也没有创建团队的权限。
-You have been kicked from domain {0} by {1}.: 您已被 {1} 从团队 {0} 中移除。
-You have permission to create problems for this domain.: 您有权限为此团队创建题目。
-You have uncompleted domain creation operation. You can click "Continue" to finish the creation.: 您有未完成的创建团队操作。您可以点击“继续”来完成创建。
-You need to enter the invitation code to join the domain.: 您需要输入邀请码来加入此团队。
+With this feature, you can copy problems that you can view from a domain to some other domain. Their title, content, tags and categories will be copied. However, their test data are not copied directly.: 引入题目会复制标题、题面、知识点和分类，测试数据仍由原团队维护。
+You are banned by the domain moderator.: 账号已被团队管理员停用，请联系管理员。
+You can create your own training plans and share them with others.: 可以新建题单并与同学分享。
+You cannot visit this domain.: 暂无访问权限，请联系团队管理员。
+You don't have the required permission ({0}) in this domain.: 当前账号缺少团队权限（{0}），请联系团队管理员。
+You don't own any domain and don't have privilege to create domain.: 还没有管理的团队。如需创建团队，请联系管理员。
+You have been kicked from domain {0} by {1}.: '{1} 已将当前账号移出团队 {0}。'
+You have permission to create problems for this domain.: 可以在当前团队新建题目。
+You have uncompleted domain creation operation. You can click "Continue" to finish the creation.: 团队尚未创建完成，选择「继续」可接着填写。
+You need to enter the invitation code to join the domain.: 请输入邀请码。
+sitoj_portal: 练习记录
+sitoj_home: 首页
+sitoj_profile: 个人中心
+sitoj_ranking: 排行榜
+sitoj_teaching: 教师端
+sitoj_publish: 发布规则
+sitoj_library: 题库
+sitoj_print: 打印任务
+sitoj_balloon: 气球配送
+sitoj_problem_create: 新建题目
+sitoj_problem_edit: 编辑题目
+sitoj_sharing: 团队代码共享
+ranking: 排行榜
+My Profile: 个人中心
+home_messages: 通知
+problem_create: 新建题目
+Create Problem: 新建题目
+Problem Tags: 知识点
+Tags: 知识点
+Problem Tags Visibility: 知识点可见范围
+problem_submit: 提交代码
+contest_detail_problem_submit: 提交代码
+homework_detail_problem_submit: 提交代码
+Submission: 提交
+Submissions: 提交次数
+Submit: 提交
+Submit Solution: 提交代码
+Submit problem: 提交代码
+Submit to Judge: 提交代码
+Submit Your Code: 提交代码
+Submitted: 已提交
+Submit At: 提交时间
+Submit Time: 提交时间
+Submit By: 提交人
+Last Submit At: 上次提交时间
+My Submissions: 我的提交
+All Submissions: 查看提交
+Login to Submit: 登录后提交
+No Permission to Submit: 暂无提交权限
+No Submissions: 暂无提交
+Oh, there is no submission!: 暂无提交
+Recent Submissions: 最近提交
+My Recent Submissions: 我的最近提交
+record_main: 提交记录
+record_detail: 提交详情
+Toggle Records Panel: 切换提交记录
+Test Run: 试运行
+Pretest: 试运行
+Create Homework: 布置作业
+homework_create: 布置作业
+homework_scoreboard: 作业成绩单
+homework_status: 作业成绩单
+Extension Score Penalty: 补交扣分规则
+contest_scoreboard: 比赛榜
+Contest Scoreboard: 比赛榜
+View contest scoreboard: 查看比赛榜
+View homework scoreboard: 查看作业成绩单
+Contest scoreboard is not visible.: 比赛榜暂未开放
+Homework scoreboard is not visible.: 作业成绩单暂未开放
+Account Settings: 账号设置
+home_account: 账号设置
+Switch account: 切换账号
+Linked Accounts: 关联账号
+Change avatar: 更换头像
+Email Account: 邮箱
+Change: 修改
+Link: 关联
+Unlink: 解除关联
+Active Sessions: 登录设备
+This is the current session: 当前设备
+Logout All Sessions: 退出所有设备
+Logout This Session: 退出此设备
+Confirm Access: 验证身份
+"Tip: You are entering sudo mode.": 请验证身份后继续。
+After you've performed a sudo-protected action, you'll only be asked to re-authenticate again after a few hours of inactivity.: 一段时间内无需重复验证。
+Two Factor Authentication Code: 双重验证代码
+"Or use other methods:": 其他验证方式
+My Files: 我的文件
+home_files: 我的文件
+setting_markdown: Markdown 编辑器
+setting_highlight: 代码高亮
+Submission Statistics: 提交统计
+"# Submissions": 提交次数
+"# My Submissions": 我的提交次数
+"# Accepted": 通过次数
+problem_statistics: 题目统计
+Problem List: 比赛题目
+Code language: 编程语言
+"Or upload a file:": 上传代码文件
+Fill to Pretest: 填入样例
+Filter: 筛选
+Reset: 重置
+All Languages: 全部语言
+Categories: 知识点
+Show tags: 显示知识点
+Hide tags: 隐藏知识点
+From 1-10: 可选 1 至 10
+Problem ID: 题目编号
+Enter Edit Mode: 批量管理
+Leave Edit Mode: 退出批量管理
+Generate Testdata: 生成测试数据
+Data Generator: 数据生成程序
+Standard Program: 参考程序
+A standard program is a program that solves the problem. It should output answer to stdout.: 参考程序应将答案写入标准输出。
+A data generator is a program that generates testdata. It should output result to stdout.: 数据生成程序应将测试数据写入标准输出。
+"Hint::icon::difficulty": 难度根据历史提交与评测结果估算。
+View hidden contest submission status and scoreboard: 查看隐藏的比赛提交与比赛榜
+View hidden homework submission status and scoreboard: 查看隐藏的作业提交与作业成绩单
+Oh, the user hasn't submitted yet!: 暂无提交
+You have not submitted any solutions for this problem: 本题暂无提交
+Claim homework: 领取作业
+Claim Homework: 领取作业
+Claimed: 已领取
+Not Claimed: 未领取
+Login to Claim Homework: 登录后领取作业
+Join Domain to Claim Homework: 加入团队后领取作业
+No Permission to Claim Homework: 暂无领取权限
+Please claim the assignment to see the problems.: 领取作业后可查看题目。
+You haven't claimed this homework yet.: 尚未领取作业。
+You've already claimed this homework.: 你已领取这份作业。
+The homework's deadline is due but in extension. You can still submit for this problem but your score will be penalized.: 作业已截止，补交得分按作业规则计算。
+This homework is not open.: 作业暂未开放提交。
+You cannot submit for this problem because the homework's deadline is due.: 作业已截止，无法提交。
+"You cannot submit for this problem because the contest is ended. You can click \"Open in Problem Set\" to view this problem in normal mode.": 比赛已结束。可从题库继续练习，新的提交不计入比赛成绩。
+Scoreboard: 比赛榜
+Scoreboard (Hidden): 比赛榜（已隐藏）
+Keep scoreboard hidden even after contest ends: 比赛结束后仍隐藏比赛榜
+Contest Management: 比赛管理
+Attendee Manage: 参赛者管理
+Participate: 报名
+Attend Contest: 报名参赛
+Not Attended: 未报名
+Attended: 已报名
+Personal Participation: 个人参赛
+Team Participation: 组队参赛
+Manage Teams: 管理参赛队伍
+Choose how you want to participate in this contest.: 选择参赛方式
+Team participation is not allowed for this contest.: 本场比赛仅限个人参赛。
+You are not in any team.: 尚未加入参赛队伍。
+Print Request: 打印申请
+Enable Print Kiosk: 启用自助打印
+Print New File: 提交打印申请
+No pending print tasks.: 暂无待打印任务
+Balloon Status: 气球配送
+Set Color: 设置颜色
+First of Problem: 首次通过
+Send By: 配送人
+Export All Code: 导出全部代码
+Action: 操作
+Actions: 操作
+Servers: 服务节点
+Compile Commands: 编译命令
+Compiler Versions: 编译器版本
+Handled requests: 已处理请求
+Online: 在线
+Offline: 离线
+Value: 当前值
+Help: 使用帮助
+"{0}: Groups": '{0} · 分组'
+"{0}: Roles": '{0} · 角色'
+"{0}: Users": '{0} · 成员'
+domain_user: 成员管理
+domain_group: 分组管理
+domain_permission: 权限设置
+domain_role: 角色管理
+Group: 分组
+Groups: 分组
+Group Name: 分组名称
+Group / UID: 分组或用户编号
+Group Assignment (Optional): 分组（可选）
+Assign User or Group: 指定成员或分组
+No group available: 暂无分组
+Create Group: 创建分组
+Import Groups: 导入分组
+Export Groups: 导出分组
+Remove Selected Group: 移除所选分组
+Remove Selected User: 移除所选成员
+Set Roles for Selected User: 设置所选成员角色
+members: 名成员
+User ID: 用户编号
+Save All Changes: 保存修改
+Add User: 添加成员
+No data: 暂无数据
+Empty: 暂无内容
+Relax and try to remember your password.: 本站未启用邮件找回，请联系管理员重置密码。
+Lost Password: 找回密码
+Send Password Reset Email: 发送重置邮件
+Email: 邮箱
+Invitation code: 邀请码
+UnRank: 不计排名
+Resume: 恢复参赛
+Cancel Registration: 取消报名
+Team: 参赛队伍
+User-defined role: 自定义角色
+New Password: 新密码
+Repeat Password: 确认密码
+Change Password: 修改密码
+Forgot Password: 忘记密码
+Use TFA Code: 使用双重验证代码
+Login to Create a Discussion: 登录后发起讨论
+Create a Discussion: 发起讨论
+No Permission to Create a Discussion: 暂无发起讨论的权限
+Oh, there are no clarifications!: 暂无答疑
+Oh, there are no discussions!: 暂无讨论
+You don't have the required privilege.: 当前账号暂无权限，请联系管理员。
+Do not discuss solutions otherwise you will be regarded as cheating and then lose qualifications.: 比赛期间请勿交流解题方法。
+Send Broadcast Message: 发送公告
+Contest Clarifications: 赛时答疑
+User: 用户
+Profile: 个人资料
+No data yet: 暂无数据
+sitoj_training_edit: 编辑题单
+sitoj_training_create: 新建题单
+sitoj_inbox: 通知
+sitoj_submit: 提交代码
+sitoj_answer: 提交答案
+"Broadcast message from contest {0}:\n{1}": 比赛「{0}」公告　{1}
+Contest {0} jury replied to your clarification, please go to contest page to view.: 比赛「{0}」的裁判已回复提问。
+Contest {0} has a new clarification about {1}, please go to contest clarifications page to reply.: 比赛「{0}」中有关于「{1}」的新提问，请前往答疑页回复。
+"User {0} mentioned you in {1:link}": '{0} 在讨论中提到了你。'
+"{0} {1} delete your discussion reply {2} in \"{3}\"({4:link}).": '{0} {1} 已删除你在「{3}」中的回复「{2}」。'
+"Admin {0} delete your discussion tail reply {1} in \"{2}\"({3:link}).": 管理员 {0} 已删除你在「{2}」中的回复「{1}」。
+"Admin {0} delete your discussion \"{1}\".": 管理员 {0} 已删除讨论「{1}」。
+sitoj_public: 个人资料
+sitoj_statistics: 题目统计
+Content copied to clipboard!: 已复制到剪贴板。
+"Copy failed :(": 复制失败，请手动复制。
+sitoj_import: 导入题目
+preferredPrefix: 题号前缀
+About preferredPrefix option: 题号前缀
+The preferred problem ID prefix.: 只填写英文字母。
+preferredPrefix_hint: 例如填写 T 后，P1001 会改为 T1001。
+Make the problem hidden.: 导入后隐藏题目
+Keep original user: 保留原出题人
+Keep original problem owner. Only used if this problemset is exported from current system.: 只适用于从本站导出的题目包。
+Upload zipfile: 上传 ZIP 文件
+Find custom font: 选择本机字体
+"Using custom font: {0}": 当前字体　{0}
+Select Custom Font: 自定义字体
+Select Custom Code Font: 自定义代码字体
+Basic: 基本设置
+Subtasks: 子任务
+Import From Hydro: 导入 Hydro 题目包
+With this feature, you can import problems that you can view from a site to here. Their title, content, tags and categories will be imported.: 从题目包导入题目名称、题面、知识点和分类。
+The problem is hidden.: 题目已隐藏。
+You have new messages.: 有新的通知。
+You have a new message.: 有一条新通知。
+"Too frequent operations of {0} (limit: {2} operations in {1} seconds).": 操作过于频繁，请稍后重试。
+The invitation code you provided is invalid.: 邀请码无效或已过期，请联系团队管理员。
+Service worker optimization settings: 离线缓存设置
+Changes saved successfully: 已保存
+"Failed to save changes:": 未能保存，请检查配置后重试。

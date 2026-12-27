@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
     parseDateTimeMs,
     parseHydroErrorPayload,
+    rateLimitHint,
     validateDate,
     validateDomainId,
     validateEmail,
@@ -249,6 +250,16 @@ test('validateFormFields covers contest, homework, problem, domain, training, au
     assert.ok(genericIssues.some((i) => i.fieldName === 'role'));
     assert.ok(genericIssues.some((i) => i.fieldName === 'limit'));
     assert.ok(genericIssues.some((i) => i.fieldName === 'contact'));
+});
+
+test('rate limits are distinct from missing permissions, including Hydro 403 responses', () => {
+    const hint = '操作过于频繁，请稍后重试。';
+    const error = { name: 'OpcountExceededError', params: ['global', 5, 100] };
+    assert.equal(rateLimitHint(403, error), hint);
+    assert.equal(rateLimitHint(429), hint);
+    assert.equal(rateLimitHint(403, { name: 'PermissionError' }), undefined);
+    assert.equal(parseHydroErrorPayload({ error }).summary, hint);
+    assert.equal(parseHydroErrorPayload({ error: 'Too frequent operations of {0}' }).summary, hint);
 });
 
 test('parseHydroErrorPayload translates ValidationError field aliases and common exceptions', () => {

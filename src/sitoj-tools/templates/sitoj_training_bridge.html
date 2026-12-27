@@ -66,10 +66,10 @@
     <div class="sitoj-callout sitoj-callout--info">
       <div class="sitoj-callout__content">
         <strong class="sitoj-callout__title">当前团队暂无题单</strong>
-        <p class="sitoj-callout__desc">请先创建题单并添加题目，再使用本工具一键生成比赛或作业。</p>
+        <p class="sitoj-callout__desc">请先新建题单并添加题目。</p>
       </div>
       <div class="sitoj-callout__actions">
-        <a href="/d/{{ domain._id }}/training/create" class="sitoj-btn sitoj-btn--primary sitoj-btn--sm">创建题单</a>
+        <a href="/d/{{ domain._id }}/training/create" class="sitoj-btn sitoj-btn--primary sitoj-btn--sm">新建题单</a>
       </div>
     </div>
     {% else %}
@@ -79,7 +79,7 @@
         <h2 class="sitoj-step-title">选择要转换的源题单</h2>
       </div>
       <form method="get" class="sitoj-filter-row" id="sitoj-bridge-select-form">
-        <input type="hidden" name="targetType" id="sitoj-select-target-type" value="{{ form.targetType }}">
+        <input type="hidden" name="targetType" id="sitoj-select-target-type" value="{{ draft.targetType }}">
         <div class="sitoj-filter-row__main">
           <label for="sitoj-bridge-tid-select" class="sitoj-form-label">源题单</label>
           <select id="sitoj-bridge-tid-select" name="tid" class="select">
@@ -94,7 +94,7 @@
       </form>
     </div>
 
-    <form method="post" id="sitoj-bridge-form" data-sitoj-submit="native" data-source-domain="{{ domain._id }}" novalidate>
+    <form method="post" id="sitoj-bridge-form" data-sitoj-guard="off" data-sitoj-submit="native" data-source-domain="{{ domain._id }}" novalidate>
       <input type="hidden" name="tid" value="{{ selectedTid }}">
 
       <div class="sitoj-step-section">
@@ -210,12 +210,12 @@
             <fieldset class="sitoj-fieldset">
               <legend>举办形式</legend>
               <div class="sitoj-segmented" role="radiogroup" aria-label="举办形式">
-                <label class="sitoj-segmented__option{% if form.targetType != 'homework' %} is-selected{% endif %}">
-                  <input type="radio" name="targetType" value="contest" class="sitoj-visually-hidden" {% if form.targetType != 'homework' %}checked{% endif %}>
+                <label class="sitoj-segmented__option{% if draft.targetType != 'homework' %} is-selected{% endif %}">
+                  <input type="radio" name="targetType" value="contest" class="sitoj-visually-hidden" {% if draft.targetType != 'homework' %}checked{% endif %}>
                   <span>创建比赛</span>
                 </label>
-                <label class="sitoj-segmented__option{% if form.targetType == 'homework' %} is-selected{% endif %}">
-                  <input type="radio" name="targetType" value="homework" class="sitoj-visually-hidden" {% if form.targetType == 'homework' %}checked{% endif %}>
+                <label class="sitoj-segmented__option{% if draft.targetType == 'homework' %} is-selected{% endif %}">
+                  <input type="radio" name="targetType" value="homework" class="sitoj-visually-hidden" {% if draft.targetType == 'homework' %}checked{% endif %}>
                   <span>布置作业</span>
                 </label>
               </div>
@@ -225,7 +225,7 @@
             <label for="sitoj-bridge-target" class="sitoj-form-label">目标团队</label>
             <select id="sitoj-bridge-target" name="targetDomainId" class="select">
               {% for td in targetDomains %}
-              <option value="{{ td.id }}" data-is-current="{% if td.isCurrent %}1{% else %}0{% endif %}" {% if td.id == form.targetDomainId %}selected{% endif %}>
+              <option value="{{ td.id }}" data-is-current="{% if td.isCurrent %}1{% else %}0{% endif %}" {% if td.id == draft.targetDomainId %}selected{% endif %}>
                 {{ td.name }}（{{ td.id }}）{% if td.isCurrent %} [当前团队]{% endif %}{% if not td.canCreateProblem and not td.isCurrent %} [无建题权限]{% endif %}
               </option>
               {% endfor %}
@@ -243,17 +243,17 @@
         <div class="sitoj-form-grid">
           <div>
             <label for="sitoj-bridge-title" class="sitoj-form-label">标题<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-title" name="title" value="{{ form.title }}" class="textbox" required maxlength="64" aria-invalid="false">
+            <input type="text" id="sitoj-bridge-title" name="title" value="{{ draft.title }}" class="textbox" required maxlength="64" aria-invalid="false">
             <div id="sitoj-bridge-title-error" class="sitoj-field-error" hidden></div>
           </div>
           <div id="sitoj-bridge-rule-wrap">
             <label for="sitoj-bridge-rule" class="sitoj-form-label">比赛赛制</label>
             <select id="sitoj-bridge-rule" name="rule" class="select">
-              <option value="acm" {% if form.rule == 'acm' %}selected{% endif %}>XCPC（ACM）</option>
-              <option value="oi" {% if form.rule == 'oi' %}selected{% endif %}>OI</option>
-              <option value="ioi" {% if form.rule == 'ioi' %}selected{% endif %}>IOI</option>
-              <option value="ledo" {% if form.rule == 'ledo' %}selected{% endif %}>乐多</option>
-              <option value="strictioi" {% if form.rule == 'strictioi' %}selected{% endif %}>IOI(Strict)</option>
+              <option value="acm" {% if draft.rule == 'acm' %}selected{% endif %}>XCPC（ACM）</option>
+              <option value="oi" {% if draft.rule == 'oi' %}selected{% endif %}>OI</option>
+              <option value="ioi" {% if draft.rule == 'ioi' %}selected{% endif %}>IOI</option>
+              <option value="ledo" {% if draft.rule == 'ledo' %}selected{% endif %}>乐多</option>
+              <option value="strictioi" {% if draft.rule == 'strictioi' %}selected{% endif %}>IOI(Strict)</option>
             </select>
           </div>
         </div>
@@ -261,45 +261,50 @@
         <div class="sitoj-form-grid--3" style="margin-top: 1rem;">
           <div>
             <label for="sitoj-bridge-begin-date" class="sitoj-form-label">开始日期<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-begin-date" name="beginAtDate" value="{{ form.beginAtDate }}" class="textbox" required placeholder="YYYY-MM-DD" aria-invalid="false">
+            <input type="text" id="sitoj-bridge-begin-date" name="beginAtDate" value="{{ draft.beginAtDate }}" class="textbox" required placeholder="YYYY-MM-DD" aria-invalid="false">
           </div>
           <div>
             <label for="sitoj-bridge-begin-time" class="sitoj-form-label">开始时间<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-begin-time" name="beginAtTime" value="{{ form.beginAtTime }}" class="textbox" required placeholder="HH:MM" aria-invalid="false">
+            <input type="text" id="sitoj-bridge-begin-time" name="beginAtTime" value="{{ draft.beginAtTime }}" class="textbox" required placeholder="HH:MM" aria-invalid="false">
           </div>
           <div id="sitoj-bridge-duration-wrap">
             <label for="sitoj-bridge-duration" class="sitoj-form-label">比赛时长（小时）<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="number" step="0.5" min="0.5" id="sitoj-bridge-duration" name="durationHours" value="{{ form.durationHours }}" class="textbox" aria-invalid="false">
+            <input type="number" step="0.5" min="0.5" id="sitoj-bridge-duration" name="durationHours" value="{{ draft.durationHours }}" class="textbox" aria-invalid="false">
           </div>
           <div id="sitoj-bridge-end-date-wrap" class="sitoj-hidden">
             <label for="sitoj-bridge-end-date" class="sitoj-form-label">截止日期<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-end-date" name="endAtDate" value="{{ form.endAtDate }}" class="textbox" placeholder="YYYY-MM-DD" aria-invalid="false">
+            <input type="text" id="sitoj-bridge-end-date" name="endAtDate" value="{{ draft.endAtDate }}" class="textbox" placeholder="YYYY-MM-DD" aria-invalid="false">
           </div>
           <div id="sitoj-bridge-end-time-wrap" class="sitoj-hidden">
             <label for="sitoj-bridge-end-time" class="sitoj-form-label">截止时间<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-end-time" name="endAtTime" value="{{ form.endAtTime }}" class="textbox" placeholder="HH:MM" aria-invalid="false">
+            <input type="text" id="sitoj-bridge-end-time" name="endAtTime" value="{{ draft.endAtTime }}" class="textbox" placeholder="HH:MM" aria-invalid="false">
           </div>
         </div>
 
         <div style="margin-top: 1rem;">
           <label class="checkbox">
-            <input type="checkbox" name="hideProblems" value="1" {% if form.hideProblems %}checked{% endif %}>
-            自动隐藏题目（推荐：防止学生在开赛前看到题面，开赛后系统自动向参赛者开放）
+            <input type="checkbox" name="hideProblems" value="1" {% if draft.hideProblems %}checked{% endif %}>
+            在目标团队题库隐藏所选题目。已有题目也会隐藏，结束后需手动恢复。
           </label>
         </div>
 
         <div style="margin-top: 1rem;">
           <label for="sitoj-bridge-content" class="sitoj-form-label">比赛/作业说明（选填）</label>
-          <textarea id="sitoj-bridge-content" name="content" rows="3" class="textbox" placeholder="留空将自动填入默认说明">{{ form.content }}</textarea>
+          <textarea id="sitoj-bridge-content" name="content" rows="3" class="textbox" placeholder="留空将自动填入默认说明">{{ draft.content }}</textarea>
         </div>
 
         <div class="sitoj-action-row">
-          <button type="submit" id="sitoj-bridge-submit-btn" class="sitoj-btn sitoj-btn--primary">一键创建比赛</button>
-          <button type="button" id="sitoj-bridge-native-btn" class="sitoj-btn sitoj-btn--secondary">带入原生高级表单配置</button>
+          <button id="sitoj-bridge-submit-btn" class="sitoj-btn sitoj-btn--primary">预览比赛</button>
+          <button type="button" id="sitoj-bridge-native-btn" class="sitoj-btn sitoj-btn--secondary">高级设置</button>
         </div>
-        <p class="sitoj-field-hint">如需配置封榜、气球、作业逾期扣分规则等高级项，可在当前团队模式下点击「带入原生高级表单配置」。</p>
+        <p class="sitoj-field-hint">高级设置仅带入当前团队的题目和名称。时间、可见范围和计分规则请在下一页设置。</p>
       </div>
     </form>
+    <dialog id="sj-transfer-preview" class="sj sj-dialog" aria-label="发布预览">
+      <h2></h2>
+      <div class="sj-summary"></div>
+      <div class="sj-line"><button type="button" class="sj-btn" data-cancel>返回修改</button><button type="button" class="sj-btn primary" data-approve></button></div>
+    </dialog>
     {% endif %}
   </div>
 </div>
@@ -423,7 +428,7 @@
       endTimeInput.required = isHomework;
     }
     if (submitBtn) {
-      submitBtn.textContent = isHomework ? '一键布置作业' : '一键创建比赛';
+      submitBtn.textContent = isHomework ? '预览作业' : '预览比赛';
     }
     if (nativeBtn) {
       nativeBtn.classList.toggle('sitoj-hidden', isCrossDomain());
@@ -452,11 +457,11 @@
   if (nativeBtn) {
     nativeBtn.addEventListener('click', function () {
       var pids = cbs.filter(function (c) { return c.checked; })
-        .map(function (c) { return c.getAttribute('data-pid') || c.value; });
+        .map(function (c) { return c.value; });
       if (pids.length === 0) {
         if (selectionWrap && selectionErr) {
           selectionWrap.classList.add('sitoj-field-invalid');
-          selectionErr.textContent = '请至少勾选一道题目后再带入原生表单。';
+          selectionErr.textContent = '请至少选择一道题。';
           selectionErr.hidden = false;
           shakeEl(selectionWrap);
         }
@@ -497,7 +502,33 @@
         }
         shakeEl(titleInput);
         titleInput.focus();
+        return;
       }
+      ev.preventDefault();
+      var data = new FormData(form);
+      var homework = getTargetType() === 'homework';
+      var target = form.querySelector('[name="targetDomainId"] option:checked');
+      var dialog = document.getElementById('sj-transfer-preview');
+      var name = homework ? '作业' : '比赛';
+      var preview = [
+        target.textContent.trim() + ' · ' + data.get('title'),
+        '题目　' + cbs.filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.pid; }).join('、'),
+        '开始时间　' + data.get('beginAtDate') + ' ' + data.get('beginAtTime'),
+        homework ? '作业截止时间　' + data.get('endAtDate') + ' ' + data.get('endAtTime') : '比赛时长　' + data.get('durationHours') + ' 小时',
+        data.has('hideProblems') ? '隐藏目标团队题库中的所选题目，结束后需手动恢复。' : '保留题目可见范围，公开题目已有的解法仍可能被查看。',
+        data.get('content') || ''
+      ];
+      dialog.querySelector('h2').textContent = '预览' + name;
+      dialog.querySelector('.sj-summary').textContent = preview.join('\n');
+      var approve = dialog.querySelector('[data-approve]');
+      approve.textContent = '发布' + name;
+      approve.disabled = false;
+      approve.onclick = function () {
+        approve.disabled = true;
+        HTMLFormElement.prototype.submit.call(form);
+      };
+      dialog.querySelector('[data-cancel]').onclick = function () { dialog.close(); };
+      dialog.showModal();
     });
   }
 

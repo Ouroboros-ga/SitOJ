@@ -1,0 +1,232 @@
+import { ContestModel, Handler, PERM, ProblemModel, STATUS, TrainingModel, moment } from 'hydrooj';
+import { scopeFor } from './sharing';
+import { memberships } from './dashboard';
+
+export const localDate = (date: Date) => moment(date).tz('Asia/Shanghai').format('YYYY-MM-DD HH:mm');
+
+export function eventState(event: { beginAt: Date; endAt: Date; rule: string; penaltySince?: Date }, now: number) {
+    const homework = event.rule === 'homework';
+    if (event.endAt.getTime() <= now) return homework ? '已截止' : '已结束';
+    if (event.beginAt.getTime() > now) return homework ? '未开始' : '即将开始';
+    if (homework && event.penaltySince && event.penaltySince.getTime() <= now) return '补交中';
+    return '进行中';
+}
+
+/** Combine only homework visible to the viewer in each joined course. */
+export async function courseWork(h: Handler) {
+    const { q, page } = h.response.body;
+    const courses = (await memberships(h)).filter(g => g.user.hasPerm(PERM.PERM_VIEW_HOMEWORK));
+    const now = Date.now();
+    const take = 20;
+    const phase = String(h.request.query.phase || '');
+    const nowAt = new Date(now);
+    const match = {
+        '未开始': { beginAt: { $gt: nowAt } },
+        '进行中': { beginAt: { $lte: nowAt }, penaltySince: { $gt: nowAt } },
+        '补交中': { penaltySince: { $lte: nowAt }, endAt: { $gt: nowAt } },
+        '已截止': { endAt: { $lte: nowAt } },
+    };
+    const search = String(q || '').trim().slice(0, 120);
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Retrieve at most a page prefix per source, then merge and paginate once.
+    const limit = Math.min(10000, page * take + 1);
+    const sections = await Promise.all(courses.map(async ({ user, id, name }) => {
+        const uid = user._id;
+        const events = await ContestModel.getMulti(id, {
+            rule: 'homework',
+            ...(user.hasPerm(PERM.PERM_VIEW_HIDDEN_HOMEWORK) ? {} : { $or: [
+                { owner: uid }, { maintainer: uid }, { assign: { $size: 0 } }, { assign: { $in: user.group || [] } },
+            ] }),
+            ...(Object.hasOwn(match, phase) ? match[phase as keyof typeof match] : {}),
+            ...(search ? { title: new RegExp(escaped, 'i') } : {}),
+        }).sort({ penaltySince: -1, endAt: -1, _id: -1 }).limit(limit).toArray();
+        return events.map(event => ({ event, name, id }));
+    }));
+    const results = sections.flat().sort((a, b) =>
+        +b.event.penaltySince - +a.event.penaltySince || +b.event.endAt - +a.event.endAt);
+    const selection = results.slice((page - 1) * take, page * take);
+    const statuses = (await Promise.all(courses.map(async ({ id }) => {
+        const ids = selection.filter(r => r.id === id).map(r => r.event.docId);
+        if (!ids.length) return [];
+        return ContestModel.getMultiStatus(id, { uid: h.user._id, docId: { $in: ids } })
+            .project({ docId: 1, detail: 1, penaltyScore: 1, score: 1, journal: { $slice: 1 } }).toArray();
+    }))).flat();
+    const items = selection.map(({ event: t, name, id }) => {
+        const s = statuses.find(item => String(item.docId) === String(t.docId));
+        const done = t.pids.filter(pid => s?.detail?.[pid]?.status === STATUS.STATUS_ACCEPTED).length;
+        return {
+            title: t.title, href: h.url('homework_detail', { tid: t.docId, domainId: id }),
+            group: name, total: t.pids.length, done, state: eventState(t, now),
+            meta: '作业截止时间 ' + localDate(t.penaltySince || t.endAt)
+                + (t.penaltySince < t.endAt ? '　补交截止时间 ' + localDate(t.endAt) : ''),
+            result: s?.journal?.length || Object.keys(s?.detail || {}).length ? `${s?.penaltyScore ?? s?.score ?? 0} 分` : '未提交',
+            order: t.endAt.getTime() <= now ? Infinity : Math.max(+t.penaltySince, now),
+        };
+    }).sort((a, b) => a.order - b.order);
+    const href = (n: number) => h.url('homework_main', { query: { q, page: n, ...(phase ? { phase } : {}) } });
+    h.response.template = 'sitoj_collection.html';
+    h.response.body = {
+        page_name: 'homework_main', kind: 'homework', title: '作业', q, items, phase,
+        phases: Object.keys(match), createLabel: '布置作业',
+        create: h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK) && h.url('homework_create'),
+        previous: page > 1 && href(page - 1), next: results.length > page * take && href(page + 1),
+        courses: courses.map(g => ({ name: g.name, href: h.url('homework_main', { domainId: g.id, query: { here: 1 } }) })),
+    };
+}
+
+export async function trainingEditor(h: Handler) {
+    const d = h.response.body;
+    const ids = d.tdoc ? TrainingModel.getPids(d.tdoc.dag) : [];
+    const problems = ids.length ? await ProblemModel.getList(h.domain._id, ids,
+        h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || h.user._id, false,
+        ['title', 'pid', 'docId', 'hidden', 'owner', 'maintainer'], true) : {};
+    d.catalog = ids.map(docId => {
+        const p = problems[docId];
+        return p?.docId ? { docId, title: p.title, pid: p.pid, hidden: !!p.hidden }
+            : { docId, unavailable: true, title: '题目不可用' };
+    });
+    d.createLink = h.user.hasPerm(PERM.PERM_CREATE_PROBLEM) && h.url('problem_create');
+    d.page_name = d.tdoc ? 'sitoj_training_edit' : 'sitoj_training_create';
+    h.response.template = 'sitoj_training_edit.html';
+}
+
+export async function trainingPage(h: Handler) {
+    const { tdoc, tsdoc, pdict, psdict, nsdict, ndict, pids, udict } = h.response.body;
+    const own = !h.request.query.uid || Number(h.request.query.uid) === h.user._id;
+    const mayAssign = h.user.hasPerm(PERM.PERM_EDIT_DOMAIN);
+    const manage = h.user.own(tdoc) || h.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+    const faculty = mayAssign || h.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+    const progress = new Map<number, { problems: Set<number>; chapters: Set<number> }>();
+    if (faculty) {
+        const enrolled = await TrainingModel.getMultiStatus(h.domain._id, {
+            docId: tdoc.docId, enroll: 1, uid: { $gt: 1 },
+        }).project({ uid: 1 }).toArray();
+        for (const e of enrolled) progress.set(e.uid, { problems: new Set(), chapters: new Set() });
+        if (progress.size) {
+            const passed = ProblemModel.getMultiStatus(h.domain._id, {
+                uid: { $in: [...progress.keys()] }, docId: { $in: pids }, status: STATUS.STATUS_ACCEPTED,
+            }).project({ uid: 1, docId: 1 });
+            for await (const row of passed) progress.get(row.uid)?.problems.add(row.docId);
+        }
+    }
+    let resume = '';
+    const sections = tdoc.dag.map(node => {
+        const state = nsdict[node._id];
+        const open = manage || (!!tsdoc?.enroll && !state.isInvalid);
+        let completed = 0;
+        for (const learner of progress.values()) {
+            if (TrainingModel.isDone(node, learner.chapters, learner.problems)) {
+                learner.chapters.add(node._id);
+                completed++;
+            }
+        }
+        const rows = node.pids.map(pid => {
+            const p = pdict[pid];
+            const s = psdict[pid];
+            const href = p?.docId && open ? h.url('problem_detail', { pid, query: { plan: tdoc.docId, chapter: node._id } }) : '';
+            const passed = s?.status === STATUS.STATUS_ACCEPTED;
+            if (own && !passed && !resume && href) resume = href;
+            return {
+                pid: p?.pid || pid, title: p?.docId ? p.title : '题目缺失或暂无权限', href, passed,
+                state: passed ? '已通过' : s?.status ? '未通过' : '未尝试',
+                record: s?.rid && h.url('record_detail', { rid: s.rid }), difficulty: p?.difficulty,
+            };
+        });
+        return {
+            id: node._id, name: node.title, rows, done: rows.filter(r => r.passed).length,
+            blocked: state.isInvalid, complete: state.isDone, completed,
+            missing: node.pids.filter(pid => !pdict[pid]?.docId).length,
+            requires: node.requireNids?.filter(id => !nsdict[id]?.isDone).map(id => ndict[id]?.title || id).join('、'),
+            assign: h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK) && h.url('homework_create', {
+                query: { sitoj_pids: node.pids.join(','), sitoj_title: (node.title.split('\n')[0] + ' · 作业').slice(0, 96) },
+            }),
+            bridge: mayAssign && h.url('sitoj_training_bridge', {
+                query: { tid: tdoc.docId, chapter: node._id, targetType: 'homework' },
+            }),
+        };
+    });
+    if (h.request.query.resume === '1' && own && tsdoc?.enroll && resume) {
+        h.response.redirect = resume;
+        return;
+    }
+    h.response.body.study = {
+        sections, own, manage, faculty, enrolled: progress.size, resume, total: pids.length, done: tsdoc?.donePids?.length || 0,
+        users: Object.values(udict).map((user: { _id: number; uname: string; displayName?: string }) => ({
+            id: user._id, name: user.displayName && h.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO) ? user.displayName : user.uname,
+            selected: user._id === Number(h.request.query.uid),
+        })),
+    };
+    h.response.template = 'sitoj_training.html';
+    h.response.body.page_name = 'training_detail';
+}
+
+export function eventPage(h: Handler, page: string) {
+    if (page === 'contest_print.html') {
+        h.response.body.tsdoc = (h as Handler & { tsdoc?: object }).tsdoc;
+    }
+    const { tdoc: t, tsdoc: s, pdict, psdict } = h.response.body;
+    if (!t?.rule || !t.beginAt || !t.endAt) return;
+    const hw = t.rule === 'homework';
+    const route = hw ? 'homework' : 'contest';
+    const now = Date.now();
+    const ended = ContestModel.isDone(t);
+    const active = ContestModel.isOngoing(t, s);
+    const upcoming = ContestModel.isNotStarted(t);
+    const scope = scopeFor(h, t);
+    const canSee = ContestModel.canShowSelfRecord.call(h, t);
+    const teacher = h.user.own(t) || h.user.hasPerm(hw ? PERM.PERM_EDIT_HOMEWORK : PERM.PERM_EDIT_CONTEST);
+    const finish = Math.min(+t.endAt, s?.endAt ? +s.endAt : Infinity,
+        s?.startAt && t.duration ? +s.startAt + t.duration * 3600000 : Infinity);
+    const tid = t.docId;
+    const url = (name: string) => h.url(route + '_' + name, { tid });
+    const rows = !pdict || !hw ? [] : t.pids.map(pid => {
+        const p = pdict[pid];
+        const result = canSee && s?.detail?.[pid];
+        const last = psdict?.[pid];
+        const passed = result?.status === STATUS.STATUS_ACCEPTED;
+        const href = p?.docId ? h.url('problem_detail', { pid, query: teacher && !s?.attend && !ended ? {} : { tid } }) : '';
+        return {
+            label: p?.pid || pid, title: p?.title || '题目缺失或暂无权限', href, passed,
+            state: passed ? '已通过' : last ? (canSee ? '未通过' : '已提交') : '未尝试',
+            score: result?.penaltyScore ?? result?.score, record: last?.rid && h.url('record_detail', { rid: last.rid }),
+        };
+    });
+    const canList = ended || (s?.attend && !upcoming);
+    h.response.body.event = {
+        title: t.title, hw, teacher, upcoming, ended, active, state: eventState(t, now), label: scope.label,
+        early: !ended && !upcoming && !active && s?.attend,
+        locked: ContestModel.isLocked(t), start: localDate(t.beginAt), end: localDate(t.endAt),
+        cutoff: hw && localDate(t.penaltySince || t.endAt), extension: hw && t.penaltySince < t.endAt,
+        timer: !hw && (upcoming ? +t.beginAt : active ? finish : 0),
+        rows, done: rows.filter(r => r.passed).length, resume: active && s?.attend && rows.find(r => !r.passed && r.href)?.href,
+        canOpenTask: ended || !!s?.startAt,
+        result: canSee && (s?.journal?.length || Object.keys(s?.detail || {}).length)
+            ? `${s?.penaltyScore ?? s?.score ?? 0} 分` : '未提交',
+        list: h.url(route + '_main'), detail: url('detail'), problems: !hw && canList && url('problemlist'),
+        score: ContestModel.canShowScoreboard.call(h, t) && url('scoreboard'),
+        print: !hw && t.allowPrint && (s?.attend || teacher) && url('print'),
+        records: (s?.attend || teacher || ended) && canSee && h.url('record_main', {
+            query: { tid, ...(teacher || scope.open ? {} : { uidOrName: h.user._id }) },
+        }),
+        staff: !hw && teacher && url('manage'),
+        balloons: !hw && teacher && url('balloon'),
+        questions: !hw && teacher && url('clarification'),
+        roster: !hw && teacher && url('user'),
+        grades: hw && h.user.hasPerm(PERM.PERM_EDIT_DOMAIN) && h.url('sitoj_grade_export', { query: { tid } }),
+    };
+    if (page === 'homework_detail.html' || page === 'contest_detail.html') {
+        if (hw && h.request.query.resume === '1' && h.response.body.event.resume && h.response.body.event.canOpenTask) {
+            h.response.redirect = h.response.body.event.resume;
+            return;
+        }
+        h.response.template = 'sitoj_event.html';
+        h.response.body.page_name = route + '_detail';
+    }
+    if (page === 'contest_print.html' || page === 'contest_balloon.html') {
+        const print = page === 'contest_print.html';
+        h.response.body.page_name = print ? 'sitoj_print' : 'sitoj_balloon';
+        h.response.body.print = print;
+        h.response.body.classic = h.url(print ? 'contest_print' : 'contest_balloon', { tid, query: { classic: 1 } });
+        h.response.template = 'sitoj_staff.html';
+    }
+}

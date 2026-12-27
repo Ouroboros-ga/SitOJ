@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; style-src 'unsafe-inline'; img-src data:">
+  <style>
+    body {margin:0;color:#192440;font:15px/1.8 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+    h1,h2,h3 {font-size:17px;margin:1.3em 0 .6em} h1:first-child,h2:first-child{margin-top:0}
+    pre {white-space:pre-wrap;background:#f4f6fb;padding:12px;border-radius:8px}
+    pre:has(.language-input1)::before {content:"样例输入";display:block;color:#53618c}
+    pre:has(.language-output1)::before {content:"样例输出";display:block;color:#53618c}
+    table {border-collapse:collapse} td,th {border:1px solid #e0e6f1;padding:6px}
+    img {max-width:100%}
+  </style>
+</head>
+<body>{{ statement|markdown|safe }}</body>
+</html>

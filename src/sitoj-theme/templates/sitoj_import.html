@@ -1,0 +1,25 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<form method="post" enctype="multipart/form-data" class="sj sj-stack sj-package" data-sitoj-guard="off" data-sitoj-submit="native">
+  <section class="sj-card">
+    <h2>题目包</h2>
+    <label>Hydro 格式的 ZIP 文件<input type="file" name="file" accept=".zip,application/zip" required></label>
+    <p>每道题的文件夹应包含 problem.yaml、题面和测试数据。</p>
+    <label>题号前缀<input type="text" name="preferredPrefix" pattern="[a-zA-Z]+" autocomplete="off" placeholder="保留原题号前缀" aria-describedby="sj-prefix-tip"></label>
+    <p id="sj-prefix-tip">只填写英文字母。例如填写 T 后，P1001 会改为 T1001。</p>
+  </section>
+  <section class="sj-card">
+    <h2>导入设置</h2>
+    <label><input type="checkbox" name="hidden" checked>导入后隐藏题目</label>
+    {% if handler.user.hasPriv(PRIV.PRIV_EDIT_SYSTEM) %}
+      <label><input type="checkbox" name="keepUser">保留原出题人</label>
+      <p>只适用于从本站导出的题目包。</p>
+    {% endif %}
+  </section>
+  <div class="sj-line">
+    <a class="sj-btn" href="{{ url('problem_main',query={manage:1,here:1}) }}">返回题目管理</a>
+    <button class="sj-btn primary">确认导入</button>
+  </div>
+  <div class="sj-feedback" role="alert" hidden></div>
+</form>
+{% endblock %}

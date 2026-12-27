@@ -1,0 +1,105 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj sj-stack sj-publish">
+  <header class="sj-line sj-heading">
+    <div><h1>{{ title }}</h1>{{ handler.domain.name }}</div>
+    <nav class="sj-steps" aria-label="发布步骤">
+      {% for name in ['选题', '发布规则', '学生预览'] %}
+        <button type="button" data-go="{{ loop.index }}" {% if loop.first %}aria-current="step"{% endif %}>{{ loop.index }}　{{ name }}</button>
+      {% endfor %}
+    </nav>
+  </header>
+  <form method="post" id="sj-publish" data-sitoj-guard="off" novalidate>
+    <input type="hidden" name="pids">
+    <input type="hidden" name="beginAtDate"><input type="hidden" name="beginAtTime">
+    <div data-step="1" class="sj-picker">
+      {% include "partials/sj_picker.html" %}
+    </div>
+    <section class="sj-card sj-rules" data-step="2" hidden>
+      <div class="sj-line"><h2>发布规则</h2><span class="sj-note">{{ timeZone }}</span></div>
+      <div class="sj-fields">
+        <label>{{ kind }}名称<input name="title" value="{{ targetTitle }}" required maxlength="96" placeholder="填写{{ kind }}名称"></label>
+        <label>发布到<input readonly value="{{ handler.domain.name }}"></label>
+        {% if not homework %}
+        <label>赛制<select name="rule">{% for id, name in rules %}<option value="{{ id }}" {% if id == tdoc.rule %}selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
+        {% endif %}
+        <label>{{ kind }}范围<select name="access">
+          <option value="public">全部成员</option>
+          <option value="assign" {% if access == 'assign' %}selected{% endif %}>指定分组或成员</option>
+          {% if not homework %}<option value="invite" {% if access == 'invite' %}selected{% endif %}>使用邀请码</option>{% endif %}
+        </select></label>
+        <label data-if="assign">分组或用户编号
+          <input name="assign" list="sj-groups" placeholder="多个分组或编号用逗号分隔" value="{{ tdoc.assign | default([]) | join(',') }}">
+          <datalist id="sj-groups">{% for group in groups %}<option value="{{ group }}"></option>{% endfor %}</datalist>
+        </label>
+        {% if not homework %}<label data-if="invite">邀请码<input name="code" value="{{ tdoc._code | default('') }}" autocomplete="off"></label>{% endif %}
+      </div>
+      <div class="sj-fields">
+        <label>开始时间<input required type="datetime-local" name="start" value="{{ start }}"></label>
+        {% if homework %}
+        <input type="hidden" name="penaltySinceDate"><input type="hidden" name="penaltySinceTime">
+        <label>作业截止时间<input required type="datetime-local" name="due" value="{{ due }}"></label>
+        <label>补交天数<input required type="number" step="1" min="0" name="extensionDays" value="{{ defaultDays }}"><small>填 0 表示不允许补交</small></label>
+        <label data-if="late">补交计分<select name="fraction">
+          {% for value, description in [['1','按原分计分'],['0.9','按原分的 90% 计分'],['0.8','按原分的 80% 计分'],['0.5','按原分的 50% 计分'],['custom','按逾期时间分段计分']] %}
+          <option value="{{ value }}" {% if value == fraction %}selected{% endif %}>{{ description }}</option>
+          {% endfor %}
+        </select><small data-extended></small></label>
+        <input type="hidden" name="penaltyRules">
+        <label data-if="custom" class="sj-wide">逾期小时数与计分系数
+          <textarea name="rules" rows="4" spellcheck="false">{% if fraction == 'custom' %}{{ penaltyRules }}{% else %}0: 0.9
+3: 0.8
+12: 0.5{% endif %}</textarea>
+          <small>每行填写一个时段。例如 3: 0.8 表示逾期满 3 小时按原分的 80% 计分。</small>
+        </label>
+        {% if tdoc.rated %}<input type="hidden" name="rated" value="on">{% endif %}
+        {% else %}
+        <label>比赛时长（小时）<input required type="number" name="duration" min="0.01" step="any" value="{{ duration }}"><small data-extended></small></label>
+        <label>封榜时间（结束前多少分钟）<input name="lock" min="0" type="number" value="{{ lock }}" placeholder="留空表示不封榜"></label>
+        <label>个人限时（小时）<input name="contestDuration" type="number" step="any" min="0.01" value="{{ tdoc.duration | default('') }}" placeholder="留空表示不限时"></label>
+        {% endif %}
+      </div>
+      {% if not homework %}
+      <div class="sj-fields sj-check-group">
+        {% for key, name, checked in [['rated','计入比赛积分',tdoc.rated|default(true)],['allowViewCode','允许赛后查看代码',tdoc.allowViewCode|default(true)],['allowPrint','允许打印',tdoc.allowPrint],['allowTeam','允许组队参赛（开启后无法关闭）',tdoc.allowTeam],['keepScoreboardHidden','始终隐藏排行榜',tdoc.keepScoreboardHidden],['autoHide','隐藏题目，赛后自动公开',tdoc.autoHide|default(true)]] %}
+        {% if key != 'autoHide' or canHide %}<label><input type="checkbox" name="{{ key }}" {% if checked %}checked{% endif %} {% if key=='allowTeam' and checked %}disabled{% endif %}>{{ name }}</label>{% endif %}
+        {% endfor %}
+      </div>
+      {% endif %}
+      <label>{{ kind }}说明<textarea name="content" rows="4" required placeholder="填写{{ kind }}要求，支持 Markdown">{% if tdoc %}{{ tdoc.content }}{% elif homework %}请在作业截止前完成以下题目。{% else %}请在比赛期间独立完成并提交代码。{% endif %}</textarea></label>
+      {% if not homework or tdoc %}
+      <details><summary>协作与提交限制</summary>
+        <div class="sj-fields">
+          <label>协作教师<input name="maintainer" value="{{ tdoc.maintainer | default([]) | join(',') }}" placeholder="多个用户编号用逗号分隔"></label>
+          <label>允许的语言<input name="langs" value="{{ tdoc.langs | default([]) | join(',') }}" placeholder="留空表示不限语言，如 cpp,py"></label>
+        </div>
+      </details>
+      {% endif %}
+    </section>
+    <section class="sj-card sj-review" hidden data-step="3">
+      <div class="sj-line"><h2 data-title></h2><span class="sj-tag" data-count></span></div>
+      <div class="sj-summary" data-summary></div>
+      <div data-notes></div>
+      <div data-sj-preview></div>
+      <div class="sj-summary" data-scope></div>
+      <div data-warning class="sj-warm"></div>
+    </section>
+    <div class="sj-feedback" hidden role="alert"></div>
+    <div class="sj-line sj-publish-bar">
+      <a class="sj-btn" data-cancel href="{{ cancelLink }}">取消</a>
+      <button type="button" class="sj-btn" hidden data-back>←　上一步</button>
+      <div class="sj-line">
+        {% if tdoc and UiContext.sit.publisher.create %}<button type="button" class="sj-btn" data-clone hidden>另存为新{{ kind }}</button>{% endif %}
+        <button class="sj-btn primary" data-forward>下一步　→</button>
+      </div>
+    </div>
+  </form>
+  {% if tdoc %}
+  <div class="sj-line">
+    <a href="{{ filesLink }}">管理{{ kind }}文件</a>
+    {% if homework or not tdoc.attend %}<button type="button" class="sj-text-danger" data-remove>删除{{ kind }}</button>{% endif %}
+  </div>
+  {% endif %}
+  <noscript><a href="?classic=1">使用基础编辑器</a></noscript>
+</div>
+{% endblock %}

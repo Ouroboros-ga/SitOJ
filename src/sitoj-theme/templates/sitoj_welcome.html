@@ -1,0 +1,25 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj sj-stack">
+  <header class="sj-line sj-heading">
+    <div><h1>{{ '公开练习' if handler.domain._id == 'system' else handler.domain.name }}</h1>绍兴理工学院 · SitOJ</div>
+    <a class="sj-btn primary" href="{{ login }}">登录　→</a>
+  </header>
+  <div class="sj-columns">
+    <section class="sj-card">
+      <div class="sj-line"><h2>入门练习</h2>{% if starters.length %}<a href="{{ url('problem_main') }}">题库　›</a>{% endif %}</div>
+      {% for p in starters %}
+      <a class="sj-line sj-item" href="{{ p.href }}"><b>{{ p.pid }}　{{ p.title }}</b><span>查看题目　›</span></a>
+      {% else %}<p class="sj-empty">暂无公开题目</p>{% endfor %}
+    </section>
+    <aside class="sj-stack">
+      {% if bulletin %}<section class="sj-card"><h2>公告</h2><div class="typo richmedia">{{ bulletin|markdown|safe }}</div></section>{% endif %}
+      <section class="sj-card"><h2>常用入口</h2>
+        <a class="sj-tool" href="{{ url('user_login',query={redirect:url('home_domain')}) }}">我的团队　›</a>
+        <a class="sj-tool" href="{{ url('user_login',query={redirect:url('homework_main')}) }}">我的作业　›</a>
+        <a class="sj-tool" href="{{ url('wiki_help') }}">使用帮助　›</a>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

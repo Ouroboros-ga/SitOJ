@@ -10,6 +10,8 @@ export interface GradeUser {
 
 export interface ContestScoreEntry {
     uid: number;
+    submitted?: boolean;
+    completed?: number;
     score?: number;
     penaltyScore?: number;
     accept?: number;
@@ -20,6 +22,7 @@ export interface ContestSelection {
         id: string;
         title: string;
         rule: string;
+        assign?: string[];
     };
     weight: number;
     statuses: ContestScoreEntry[];
@@ -30,6 +33,7 @@ export interface AggregateGradesInput {
     selected: ContestSelection[];
     filterGroup?: string;
     roundDigits?: number;
+    markUnsubmitted?: boolean;
 }
 
 export interface AggregateGradesResult {
@@ -37,6 +41,7 @@ export interface AggregateGradesResult {
     rows: Array<Array<string | number>>;
     csvContent: string;
     totalUsers: number;
+    userIds: number[];
 }
 
 /**
@@ -104,12 +109,18 @@ export function aggregateCourseGrades(input: AggregateGradesInput): AggregateGra
         const label = sel.weight === 1 ? sel.contest.title : `${sel.contest.title} (×${sel.weight})`;
         return label;
     });
-    const headers = ['学号', '用户名', '姓名/显示名', '用户组', ...contestHeaders, '加权总分'];
+    const headers = ['学号', '用户名', '姓名/显示名', '分组', ...contestHeaders, '加权总分'];
 
     const rows: Array<Array<string | number>> = filteredUsers.map((user) => {
         let weightedTotal = 0;
         const scores = input.selected.map((sel, index) => {
             const entry = statusMaps[index].get(user.uid);
+            // A group may have changed after submission. Keep earned scores,
+            // but never count a student outside this assignment as missing.
+            if (sel.contest.assign?.length && (!entry || entry.submitted === false) && !sel.contest.assign.some(
+                group => group === String(user.uid) || user.groups.includes(group),
+            )) return '未分配';
+            if (input.markUnsubmitted && (!entry || entry.submitted === false)) return '未提交';
             const rawScore = roundScore(extractContestScore(sel.contest.rule, entry), roundDigits);
             weightedTotal += rawScore * sel.weight;
             return rawScore;
@@ -132,5 +143,6 @@ export function aggregateCourseGrades(input: AggregateGradesInput): AggregateGra
         rows,
         csvContent,
         totalUsers: filteredUsers.length,
+        userIds: filteredUsers.map(user => user.uid),
     };
 }

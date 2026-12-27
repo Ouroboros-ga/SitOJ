@@ -100,6 +100,18 @@ test('sitoj-theme homepage motto template replaces external hitokoto cleanly', (
     assert.ok(!tpl.includes('name="hitokoto"'), '校训模板不得保留 name="hitokoto" 以免被外部随机一言脚本覆写');
 });
 
+test('自定义收藏与发布预览不触发 Hydro 的全站收藏表单和附件预览', () => {
+    const theme = (file: string) => readFileSync(resolve(themeDir, file), 'utf-8');
+    const library = theme('templates/sitoj_library.html');
+    const publish = theme('templates/sitoj_publish.html');
+    assert.doesNotMatch(library, /\sdata-star[\s=>]/);
+    assert.doesNotMatch(publish, /\sdata-preview[\s=>]/);
+    assert.match(library, /data-sj-star=/);
+    assert.match(publish, /data-sj-preview>/);
+    assert.ok(theme('frontend/workspace.ts').includes('[data-sj-star]'));
+    assert.ok(theme('frontend/publish.ts').includes('[data-sj-preview]'));
+});
+
 test('sitoj-theme zh.yaml localizes domain and training terminology to team and problem list', () => {
     const localePath = resolve(themeDir, 'locales/zh.yaml');
     assert.ok(existsSync(localePath), '缺少 src/sitoj-theme/locales/zh.yaml');
@@ -111,9 +123,16 @@ test('sitoj-theme zh.yaml localizes domain and training terminology to team and 
         'My Domains: 我的团队',
         'Create Domain: 创建团队',
         'domain_dashboard: 团队管理',
+        'Domain Settings: 团队偏好',
+        'setting_domain: 团队设置',
         'Training: 题单',
         'training_main: 题单',
-        'training_create: 创建题单',
+        'training_create: 新建题单',
+        'record_main: 提交记录',
+        'problem_create: 新建题目',
+        'homework_create: 布置作业',
+        'contest_scoreboard: 比赛榜',
+        'sitoj_sharing: 团队代码共享',
         'Join Domain: 加入团队',
         'Copy Problem: 引入题目到团队',
     ];

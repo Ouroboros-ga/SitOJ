@@ -147,3 +147,18 @@ test('executeRosterSync creates users, backfills studentId, sets join=true witho
     const class1 = groups.find((g) => g.name === 'class1');
     assert.deepEqual(class1?.uids, [2, 5, 100]);
 });
+
+test('用户名与学号相同但账号已绑定其他学号时，拦截整个同步计划', async () => {
+    const store = new InMemoryRosterStore();
+    store.users.push({ _id: 12, uname: '20260001', studentId: '20250002', mail: 'existing@example.invalid' });
+    const plan = await planRosterSync('学号,姓名,分组,团队内显示名\n20260012,甲,1 班,甲同学\n20260001,乙,2 班,乙同学', store,
+        { domainId: 'course', canCreateSystemUser: true });
+    assert.equal(plan.canExecute, false);
+    assert.equal(plan.items[0].targetDisplayName, '甲同学');
+    assert.equal(plan.items[1].group, '2 班');
+    assert.equal(plan.items[1].action, 'error');
+    assert.equal(plan.items[1].reason, '第 3 行学号与已有账号不符，请核对后再同步。');
+    await assert.rejects(executeRosterSync(plan, store));
+    assert.equal(store.users.length, 1);
+    assert.equal(store.domainUsers.length, 0);
+});

@@ -1,0 +1,20 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj-shell">
+  <aside class="sj-rail" aria-label="系统管理">
+    <h2>系统管理</h2>
+    <div class="section side"><ol class="menu">
+      {% for item in ui.getNodes('ControlPanel') %}{% if not item.checker or item.checker(handler) %}{{ sidemenu.render_item(item.icon,item.name) }}{% endif %}{% endfor %}
+      <li class="menu__seperator"></li>
+      {% if handler.user.hasPriv(PRIV.PRIV_VIEW_ALL_DOMAIN) %}
+        {{ sidemenu.render_item(null,'home_domain',{ query: { all: true } },label='团队列表') }}
+      {% endif %}
+      {{ sidemenu.render_item(null,'status',label='服务状态') }}
+    </ol></div>
+  </aside>
+  <div class="sj-panel">
+    <header class="sj sj-line sj-heading"><h1>{{ _(page_name) }}</h1><a href="{{ url('status') }}">服务状态　›</a></header>
+    {% block manage_content %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

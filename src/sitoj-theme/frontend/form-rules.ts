@@ -72,7 +72,7 @@ const FIELD_LABELS: Record<string, string> = {
     lockAt: '封榜时长',
     contestDuration: '个人作答时长',
     maintainer: '维护者',
-    assign: '指定用户/用户组',
+    assign: '指定分组或成员',
     code: '邀请码/代码',
     langs: '语言限制',
     id: '团队 ID',
@@ -105,14 +105,25 @@ const HYDRO_ERROR_FALLBACKS: Record<string, string> = {
     ProblemNotFoundError: '指定的题目不存在或无权访问，请检查题号列表。',
     ContestNotFoundError: '指定的比赛或作业不存在。',
     CsrfTokenError: '页面安全校验失败（可能会话或来源地址异常），请刷新页面后重试。',
-    PermissionError: '当前账号缺少执行该操作的权限。',
-    PrivilegeError: '当前账号缺少执行该操作的系统权限。',
-    InvalidJoinInvitationCodeError: '邀请码不正确或已失效。',
+    PermissionError: '暂无访问权限，请联系团队管理员。',
+    PrivilegeError: '当前账号暂无权限，请联系管理员。',
+    InvalidJoinInvitationCodeError: '邀请码无效或已过期，请联系团队管理员。',
     FileTooLargeError: '上传的文件过大，请检查大小限制后重试。',
     InvalidOperationError: '当前状态不允许执行此操作。',
     BuiltinLoginError: '系统当前已禁用内置账号密码登录。',
     BlacklistedError: '该邮箱域名或内容已被系统限制。',
 };
+
+// Hydro reports its own operation limits as HTTP 403. Proxies may return 429.
+export function rateLimitHint(status: number, error?: unknown): string | undefined {
+    const detail = error && typeof error === 'object' ? error as { name?: unknown; message?: unknown } : undefined;
+    const message = typeof error === 'string' ? error : detail?.message;
+    if (status === 429 || detail?.name === 'OpcountExceededError'
+        || (typeof message === 'string' && message.startsWith('Too frequent operations'))) {
+        return '操作过于频繁，请稍后重试。';
+    }
+    return undefined;
+}
 
 function cleanLabel(field: FormFieldSnapshot | undefined, fallbackName: string): string {
     const raw = (field?.label ?? '').replace(/\s+/g, ' ').trim();
@@ -496,7 +507,7 @@ export function validateFormFields(ctx: FormValidationContext): FormValidationIs
             add('lock', '封榜时长与弹性赛制个人时长不能同时设置。');
         }
         if (valOf('permission') === 'assign' && hasField('assign') && !valOf('assign').trim()) {
-            add('assign', '请填写允许参赛的用户组或 UID。');
+            add('assign', '请填写允许参赛的分组或用户编号。');
         }
     } else if (page === 'homework_create' || page === 'homework_edit') {
         if (hasField('title')) add('title', validateTitle(valOf('title')));
@@ -525,7 +536,7 @@ export function validateFormFields(ctx: FormValidationContext): FormValidationIs
             const startMs = parseDateTimeMs(valOf('beginAtDate'), valOf('beginAtTime'));
             const endMs = parseDateTimeMs(valOf('penaltySinceDate'), valOf('penaltySinceTime'));
             if (startMs !== null && endMs !== null && endMs <= startMs) {
-                add('penaltySinceDate', '截止时间必须晚于开始时间。');
+                add('penaltySinceDate', '截止时间须晚于开始时间。');
             }
         }
         if (hasField('extensionDays')) {
@@ -635,7 +646,7 @@ export function validateFormFields(ctx: FormValidationContext): FormValidationIs
         }
     } else if (page === 'domain_join') {
         if (hasField('code') && !valOf('code').trim()) {
-            add('code', '请填写域邀请码。');
+            add('code', '请填写团队邀请码。');
         }
     }
 
@@ -741,6 +752,8 @@ export function parseHydroErrorPayload(
     }
 
     const record = payload as {
+        name?: unknown;
+        params?: unknown;
         error?: {
             name?: unknown;
             message?: unknown;
@@ -750,6 +763,8 @@ export function parseHydroErrorPayload(
     };
 
     const err = record.error ?? record;
+    const limit = rateLimitHint(0, err);
+    if (limit) return { summary: limit, fieldErrors: [], errorName: 'OpcountExceededError' };
     if (typeof err === 'string') {
         const translated = locales?.[err] || err;
         return { summary: translated, fieldErrors: [] };
@@ -803,7 +818,7 @@ export function parseHydroErrorPayload(
             summary = `${rawMessage} (${rawParams.filter((p) => p !== null && p !== undefined).join(', ')})`;
         }
     } else if (errorName) {
-        summary = `操作失败（${errorName}），请检查输入后重试。`;
+        summary = '请核对填写内容后重试。';
     } else {
         summary = '提交失败，请检查填写内容后重试。';
     }

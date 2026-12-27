@@ -42,7 +42,7 @@ test('aggregateCourseGrades filters by group, applies weights without float drif
         '学号',
         '用户名',
         '姓名/显示名',
-        '用户组',
+        '分组',
         '第一次作业 (×0.1)',
         '期中测试 (×0.2)',
         '加权总分',
@@ -52,6 +52,36 @@ test('aggregateCourseGrades filters by group, applies weights without float drif
     assert.deepEqual(result.rows[0], ['20260001', '20260001', '张三', 'class1; acm', 95, 200, 49.5]);
     assert.deepEqual(result.rows[1], ['20260002', '20260002', '李四', 'class1', 80, 0, 8]);
     assert.equal(result.csvContent.startsWith('\uFEFF'), true);
+});
+
+test('成绩预览与导出区分未分配、未提交和零分，保留已换组成员的历史得分', () => {
+    const result = aggregateCourseGrades({
+        users: [
+            { uid: 4, uname: 'D', groups: ['B'] },
+            { uid: 1, uname: 'A', groups: ['A'] },
+            { uid: 3, uname: 'C', groups: ['B'] },
+            { uid: 2, uname: 'B', groups: ['A'] },
+        ],
+        markUnsubmitted: true,
+        selected: [
+            {
+                contest: { id: 'first', title: '基础作业', rule: 'homework', assign: ['A'] },
+                weight: 0.5, statuses: [
+                    { uid: 1, submitted: true, score: 0 },
+                    { uid: 2, submitted: false, score: 0 },
+                    { uid: 3, submitted: false },
+                    { uid: 4, submitted: true, score: 90, penaltyScore: 72 },
+                ],
+            },
+            { contest: { id: 'individual', title: '个人加练', rule: 'homework', assign: ['3'] }, weight: 1, statuses: [] },
+        ],
+    });
+    assert.deepEqual(result.userIds, [1, 2, 3, 4]);
+    assert.deepEqual(result.rows.map(row => row.slice(4)), [
+        [0, '未分配', 0], ['未提交', '未分配', 0], ['未分配', '未提交', 0], [72, '未分配', 36],
+    ]);
+    assert.match(result.csvContent, /未分配,未提交,0/);
+    assert.match(result.csvContent, /72,未分配,36/);
 });
 
 test('aggregateCourseGrades rejects empty contest selection or negative weight', () => {

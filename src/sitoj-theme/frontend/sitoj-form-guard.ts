@@ -1,5 +1,6 @@
 import {
     parseHydroErrorPayload,
+    rateLimitHint,
     validateFormFields,
     type FormFieldSnapshot,
     type FormValidationContext,
@@ -627,6 +628,11 @@ async function submitFormViaAjax(form: HTMLFormElement, submitter: HTMLElement |
             return;
         }
 
+        const limit = rateLimitHint(res.status);
+        if (limit) {
+            showToast(limit, 'error');
+            return;
+        }
         const contentType = (res.headers.get('content-type') || '').toLowerCase();
         if (contentType.includes('application/json')) {
             const data = await res.json().catch(() => null) as Record<string, unknown> | null;
@@ -775,6 +781,7 @@ function bindGlobalListeners(): void {
     });
 
     document.body.addEventListener('submit', (ev) => {
+        if (ev.defaultPrevented) return;
         const form = ev.target as HTMLFormElement | null;
         if (!form || form.tagName !== 'FORM' || !shouldGuardForm(form)) return;
         enhanceForm(form);

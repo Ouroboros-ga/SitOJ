@@ -1,0 +1,78 @@
+{% extends "layout/basic.html" %}
+{% import "components/contest.html" as contest with context %}
+{% block content %}
+{{ set(UiContext,'tdoc',tdoc) }}{{ set(UiContext,'tsdoc',tsdoc) }}
+<div class="sj sj-event-body">
+  <div class="sj-stack">
+    <section class="sj-card">
+      <div class="sj-facts">
+        <div><span>开始时间</span><b>{{ event.start }}</b></div>
+        {% if event.hw %}
+          <div><span>作业截止时间</span><b>{{ event.cutoff }}</b></div>
+          {% if event.extension %}<div><span>补交截止时间</span><b>{{ event.end }}</b></div>{% endif %}
+          {% if tsdoc.attend %}<div><span>我的得分</span><b>{{ event.result }}</b></div>{% endif %}
+        {% else %}
+          <div><span>结束时间</span><b>{{ event.end }}</b></div>
+          <div><span>赛制</span><b>{{ _(model.contest.RULES[tdoc.rule].TEXT) }}</b></div>
+          <div><span>{{ '参赛队伍' if tdoc.allowTeam else '报名人数' }}</span><b>{{ tdoc.attend or 0 }} {{ '队' if tdoc.allowTeam else '人' }}</b></div>
+        {% endif %}
+      </div>
+      <div class="sj-visibility">代码可见范围　{{ event.label }}</div>
+    </section>
+    {% if event.hw %}
+      <section class="sj-card">
+        <div class="sj-line"><h2>作业题目</h2>{% if event.rows.length and tsdoc.attend %}<span class="sj-summary">已完成 {{ event.done }} / {{ event.rows.length }} 道</span>{% endif %}</div>
+        {% for row in event.rows %}
+          <div class="sj-line sj-item">
+            <span class="sj-pid">{{ row.label }}</span>
+            <div class="sj-grow">{% if row.href %}<a class="sj-title" href="{{ row.href }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</div>
+            {% if row.score != null %}<span>{{ row.score }} 分</span>{% endif %}
+            <span class="{{ 'sj-ok' if row.passed else ('sj-warm' if row.record else '') }}">{{ row.state }}</span>
+            {% if row.record %}<a href="{{ row.record }}">提交详情</a>{% endif %}
+          </div>
+        {% else %}<p class="sj-empty">{{ '开始后可查看题目' if event.upcoming else '领取作业后可查看题目' }}</p>{% endfor %}
+        {% if not tsdoc.attend and not event.ended and handler.user.hasPerm(perm.PERM_ATTEND_HOMEWORK) %}
+          <form method="post"><button class="sj-btn primary" name="operation" value="attend">领取作业</button></form>
+        {% endif %}
+      </section>
+    {% elif event.problems %}
+      <section class="sj-card">
+        <div class="sj-line"><h2>{{ '赛后补题' if event.ended else '比赛题目' }}</h2><a href="{{ event.problems }}#questions">答疑　›</a></div>
+        <div class="sj-shortcuts sj-letters">{% for pid in tdoc.pids %}<a class="sj-btn" href="{{ url('problem_detail',pid=pid,query={tid:tdoc.docId}) if event.canOpenTask else event.problems }}">{{ utils.getAlphabeticId(loop.index0) }}</a>{% endfor %}</div>
+        {% if event.ended %}<p class="sj-summary">补题计入新的练习记录，比赛成绩保持不变。</p>{% endif %}
+      </section>
+    {% endif %}
+    <section class="sj-card">
+      <h2>{{ '作业说明' if event.hw else '比赛说明' }}</h2>
+      <div class="typo richmedia">{{ tdoc.content|markdown|safe }}</div>
+      {% if tdoc.duration %}<p class="sj-summary">首次打开比赛题目后计时，限时 {{ tdoc.duration }} 小时。</p>{% endif %}
+      {% if not event.hw and event.active %}<p class="sj-summary">赛后将检查代码相似度。</p>{% endif %}
+      {% if event.hw and event.extension and tdoc.penaltyRules %}
+        <details><summary>补交计分规则</summary>{% for hours,ratio in tdoc.penaltyRules %}<div>超出 {{ hours }} 小时　按 {{ (ratio*100)|round(2) }}% 计分</div>{% endfor %}</details>
+      {% endif %}
+    </section>
+    {% if files.length %}<section class="section"><div class="section__header"><h2>比赛文件</h2></div>{% set filetype = 'private' %}{% include "partials/files.html" %}</section>{% endif %}
+  </div>
+  <aside class="sj-event-aside">
+    {% if event.hw %}
+      <section class="sj-card">
+        <h2>{{ '作业管理' if event.teacher else '作业记录' }}</h2>
+        {% if event.records %}<a class="sj-tool" href="{{ event.records }}">查看提交<span>›</span></a>{% endif %}
+        {% if event.score %}<a class="sj-tool" href="{{ event.score }}">作业成绩单<span>›</span></a>{% endif %}
+        {% if event.teacher %}
+          <a class="sj-tool" href="{{ url('homework_edit',tid=tdoc.docId) }}">编辑作业<span>›</span></a>
+          <a class="sj-tool" href="{{ url('homework_files',tid=tdoc.docId) }}">作业文件<span>›</span></a>
+          {% if event.grades %}<a class="sj-tool" href="{{ event.grades }}">成绩分析<span>›</span></a>{% endif %}
+        {% endif %}
+        {% if handler.user.own(tdoc) or handler.user.hasPriv(PRIV.PRIV_READ_RECORD_CODE) or handler.user.hasPerm(perm.PERM_READ_RECORD_CODE) %}
+          <a class="sj-tool" data-no-instant href="{{ url('homework_code',tid=tdoc.docId) }}">导出全部代码<span>↓</span></a>
+        {% endif %}
+        <a class="sj-tool" href="{{ url('wiki_help',anchor='homework') }}">使用帮助<span>›</span></a>
+      </section>
+    {% else %}
+      {% set owner_udoc = udict[tdoc.owner] %}
+      {% include "partials/contest_sidebar.html" %}
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

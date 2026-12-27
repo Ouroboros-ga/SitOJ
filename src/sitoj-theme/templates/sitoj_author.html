@@ -1,0 +1,65 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+{% set author = UiContext.sit.authoring %}
+<form class="sj sj-stack sj-authoring" method="post" data-sitoj-guard="off" novalidate>
+  <section class="sj-card sj-rules">
+    <div class="sj-line">
+      <h2>题目信息</h2>
+      <div class="sj-line">
+        <a href="{{ advanced }}">多语言与附件</a>
+        {% if not pdoc %}<button type="button" class="sj-btn" data-example>载入示例数据</button>{% endif %}
+      </div>
+    </div>
+    <div class="sj-fields sj-task-header">
+      <label>题目名称<input name="title" value="{{ pdoc.title|default('') }}" maxlength="96" placeholder="填写题目名称" required></label>
+      <label>题目编号<input name="pid" value="{{ pdoc.pid|default('') }}" placeholder="自动分配"></label>
+      <label>难度<select name="difficulty"><option value="">未设置</option>
+        {% for i in range(1,11) %}<option value="{{ i }}" {% if i==pdoc.difficulty %}selected{% endif %}>{{ i }}</option>{% endfor %}
+      </select></label>
+    </div>
+    <div class="sj-fields sj-knowledge">
+      <label>知识点<input name="tag" value="{{ pdoc.tag|default([])|join(', ') }}" placeholder="例如 数组, 前缀和"></label>
+      <label class="sj-private"><input name="hidden" type="checkbox" {% if not pdoc or pdoc.hidden %}checked{% endif %}>在题库隐藏</label>
+    </div>
+  </section>
+  <section class="sj-card sj-rules">
+    <div class="sj-line"><h2>题面</h2><button type="button" class="sj-btn" data-preview-task>预览题面</button></div>
+    <textarea aria-label="题面" rows="10" name="statement" placeholder="使用 Markdown 填写题目描述、输入格式和输出格式" required>{{ bodyText }}</textarea>
+    {% if not pdoc %}
+    <div class="sj-fields">
+      <label>样例输入<textarea name="sampleIn" rows="3" spellcheck="false"></textarea></label>
+      <label>样例输出<textarea name="sampleOut" rows="3" spellcheck="false"></textarea></label>
+    </div>
+    {% endif %}
+  </section>
+  {% if author.assign %}
+  <section class="sj-card sj-rules">
+    <div class="sj-line"><h2>测试数据与参考程序</h2>
+      <select name="method" aria-label="测试数据来源"><option value="manual">填写测试数据</option><option value="files">上传测试文件</option></select>
+    </div>
+    <div data-cases></div>
+    <div data-uploads hidden><label>测试数据包或文件<input type="file" name="files" multiple></label>
+      <small>选择一个 ZIP 数据包，或同时选择输入、输出和评测配置文件。</small>
+    </div>
+    <div class="sj-line"><button type="button" class="sj-btn" data-add-case>＋ 添加测试点</button>
+      <select name="lang" aria-label="参考程序语言">{% for l in langs %}<option value="{{ l.id }}" {% if l.id == initialLang %}selected{% endif %}>{{ l.label }}</option>{% endfor %}</select>
+    </div>
+    <label>参考程序<textarea aria-label="参考程序" name="reference" rows="9" spellcheck="false" placeholder="填写完整程序，使用所选语言评测"></textarea></label>
+    <small>「检查并加入作业」会保存题目和测试数据，并正式提交参考程序。题目公开后，代码可见范围为{{ author.scope }}。通过评测后进入选题。</small>
+  </section>
+  {% endif %}
+  <div class="sj-feedback" hidden role="alert"></div>
+  <div data-result aria-live="polite" hidden class="sj-card"></div>
+  <div class="sj-line sj-author-actions">
+    {% if filesLink %}<a href="{{ filesLink }}">管理测试数据</a>{% else %}<span>新题默认在题库隐藏</span>{% endif %}
+    <div class="sj-line">
+      <button class="sj-btn {% if not author.assign %}primary{% endif %}" type="button" data-save-task>{{ '保存修改' if pdoc else '仅保存题面' }}</button>
+      {% if author.assign %}<button type="button" class="sj-btn primary" data-verify-task>检查并加入作业　→</button>{% endif %}
+    </div>
+  </div>
+  <dialog class="sj-dialog sj-task-preview">
+    <div class="sj-line"><h2></h2><button type="button" class="sj-btn" data-close>继续编辑</button></div>
+    <iframe title="题面预览" sandbox="allow-same-origin"></iframe>
+  </dialog>
+</form>
+{% endblock %}

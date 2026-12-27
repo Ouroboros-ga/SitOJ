@@ -1,0 +1,54 @@
+{% set layout_name = "basic" %}
+{% extends "layout/html5.html" %}
+{% block body %}
+{% if UserContext %}{% include "partials/nav.html" %}{% endif %}
+<div class="slideout-panel" id="panel">
+  {% if handler.session.legacy and not handler.session.nohint %}
+    <div class="typo hint text-center">当前为兼容模式。<a href="/legacy">切换到标准模式</a> <a href="/legacy?legacy=true&amp;nohint=true">隐藏</a></div>
+  {% endif %}
+  <div class="slideout-overlay"></div>
+  {% if UserContext %}{% include "partials/header_mobile.html" %}{% endif %}
+  <main class="main" id="main">
+    {% for item in ui.getNodes('Notification').concat(notification or []) %}{% if item.checker(handler) %}
+      <div class="row typo"><blockquote class="{{ item.args.type }}">{{ _(item.name).format(item.args.args or [])|nl2br|safe }}</blockquote></div>
+    {% endif %}{% endfor %}
+    {% if UiContext.sit.faculty %}
+      <div class="sj-shell sj-faculty">
+        <aside class="sj sj-teaching-rail" aria-label="教学管理">
+          <h2>教学管理</h2>
+          <nav>{% for item in UiContext.sit.faculty %}<a href="{{ item.href }}" {% if item.current %}aria-current="page"{% endif %}><i data-symbol="{{ item.icon }}"></i>{{ item.label }}</a>{% endfor %}</nav>
+        </aside>
+        <div class="sj-panel">
+    {% endif %}
+    {% if event %}{% include "partials/sj_event_header.html" %}{% endif %}
+    {% if UiContext.sit.frame %}{% set frame=UiContext.sit.frame %}
+      <header class="sj sj-line sj-heading sj-page-title">
+        <div>{% if frame.parent %}<a href="{{ frame.parent.href }}">‹　{{ frame.parent.label }}</a>{% endif %}<h1>{{ frame.title }}</h1></div>
+        <div class="sj-line">{% if frame.team %}<span>{{ handler.domain.name }}</span>{% endif %}
+          {% for action in frame.actions %}<a class="sj-btn" href="{{ action.href }}">{{ action.label }}</a>{% endfor %}
+        </div>
+      </header>
+    {% endif %}
+    {% block content %}{% endblock %}
+    {% if UiContext.sit.faculty %}</div></div>{% endif %}
+  </main>
+  {% set show_topics = false %}
+  <nav class="sj sj-foot" aria-label="帮助与状态"><a href="{{ url('wiki_help') }}">使用帮助</a><a href="{{ url('status') }}">服务状态</a></nav>
+  {% include "partials/footer.html" %}
+</div>
+{% if UserContext and handler.user.hasPerm(perm.PERM_VIEW_PROBLEM) %}
+<dialog class="sj sj-dialog sj-search" aria-label="搜索题目或用户" data-library="{{ url('problem_main') }}" data-domain="{{ handler.domain._id }}">
+  <header>
+    <span class="icon icon-search" aria-hidden="true"></span>
+    <input type="search" autocomplete="off" placeholder="搜索题目或用户" aria-label="搜索题目或用户" autofocus>
+    <button type="button" aria-label="关闭搜索">关闭</button>
+  </header>
+  <div class="sj-search-body">
+    <div data-search-results></div>
+    <p role="status" aria-live="polite"></p>
+  </div>
+  <footer><span>{{ handler.domain.name }}</span><a href="{{ url('problem_main') }}">前往题库　›</a></footer>
+</dialog>
+{% endif %}
+{% if UserContext and not handler.user._id %}{% include "partials/login_dialog.html" %}{% endif %}
+{% endblock %}

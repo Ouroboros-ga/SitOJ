@@ -1,0 +1,24 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="{{ 'sj-nested' if UiContext.sit.faculty else 'sj-shell' }}">
+  <aside class="sj-rail" aria-label="团队管理">
+    <h2>{{ handler.domain.name }}</h2>
+    <div class="section side">
+      <ol class="menu">
+        {% for family,items in ui.getNodes('DomainManage')|groupby('args.family') %}
+          {% set members = page_name in ['sitoj_roster_sync','domain_user','domain_group'] %}
+          <li class="sj-rail-group">{{ _(family) }}</li>
+          {% for item in items %}
+            {% set memberLink = item.name in ['sitoj_roster_sync','domain_user','domain_group'] %}
+            {% set settingsLink = not item.name.startsWith('sitoj_') or item.name == 'sitoj_sharing' %}
+            {% if item.checker(handler) and (not UiContext.sit.faculty or (members and memberLink) or (not members and settingsLink and not memberLink and page_name not in ['sitoj_grade_export','sitoj_training_bridge'])) %}
+              {{ sidemenu.render_item(null,item.name) }}
+            {% endif %}
+          {% endfor %}
+        {% endfor %}
+      </ol>
+    </div>
+  </aside>
+  <div class="sj-panel">{% block domain_content %}{% endblock %}</div>
+</div>
+{% endblock %}

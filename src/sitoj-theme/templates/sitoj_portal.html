@@ -1,0 +1,153 @@
+{% extends "layout/basic.html" %}
+{% macro openTask(task,main=false) %}
+  <a class="sj-btn{% if main %} primary{% endif %}" href="{{ task.resume or task.href }}">{{ ('继续作业' if task.kind == '作业' else '继续练习') if task.resume else '查看' + task.kind }}{% if main %}　→{% endif %}</a>
+{% endmacro %}
+{% block content %}
+<div class="sj" data-view="{{ mode }}">
+{% if practice %}
+  <header class="sj-line sj-heading">
+    <div>
+    {% if mode == 'profile' %}
+      <h1>个人中心</h1><span>{{ handler.user.displayName or handler.user.uname }}　·　练习记录</span>
+    {% else %}
+      <h1>{{ handler.domain.name if inTeam else greeting + '，' + (handler.user.displayName or handler.user.uname) }}</h1>
+      <span>{{ today }}{% if remaining %}　·　今天还有 {{ remaining }} 道作业题待完成{% endif %}{% if inTeam %}　·　<a href="{{ teams }}">切换团队</a>{% endif %}</span>
+    {% endif %}
+    </div>
+    {% if mode == 'profile' %}<div class="sj-line"><a href="?view=public">个人资料</a><a class="sj-btn primary" href="{{ mine }}">我的提交</a></div>
+    {% elif primary %}{{ openTask(primary,true) }}
+    {% elif problems %}<a class="sj-btn primary" href="{{ problems }}">去题库　→</a>{% endif %}
+  </header>
+  {% if inTeam or bulletin %}
+  <section class="sj-card sj-notice">
+    {% if inTeam %}
+    <div class="sj-line">
+      <div class="sj-shortcuts">
+        {% if problems %}<a href="{{ problems }}">团队题库</a>{% endif %}
+        {% if handler.user.hasPerm(perm.PERM_VIEW_HOMEWORK) %}<a href="{{ url('homework_main') }}">作业</a>{% endif %}
+        {% if handler.user.hasPerm(perm.PERM_VIEW_TRAINING) %}<a href="{{ url('training_main') }}">题单</a>{% endif %}
+        {% if handler.user.hasPerm(perm.PERM_VIEW_CONTEST) %}<a href="{{ url('contest_main') }}">比赛</a>{% endif %}
+        {% if records %}<a href="{{ records }}">查看提交</a>{% endif %}
+        {% if board %}<a href="{{ board.url }}">团队榜</a>{% endif %}
+      </div>
+      <span>代码可见范围 · {{ scope }}</span>
+    </div>
+    {% endif %}
+    {% if bulletin %}<details><summary>{{ '团队公告' if inTeam else '公告' }}</summary><div class="typo richmedia">{{ bulletin|markdown|safe }}</div></details>{% endif %}
+  </section>
+  {% endif %}
+  <section class="sj-card sj-activity">
+    <div class="sj-calendar" data-days="{{ practice.days|json }}" data-focus="{{ practice.focus }}" data-profile="{{ profile }}">
+      <div class="sj-line">
+        <h2><i data-symbol="calendar"></i>{{ '今年' if practice.focus.slice(0,4) == practice.today.slice(0,4) else practice.focus.slice(0,4) + ' 年' }}已练习 {{ practice.active }} 天</h2>
+        <div class="sj-switch"><button type="button" data-metric="tried" aria-pressed="true">做题数</button><button type="button" data-metric="passed" aria-pressed="false">过题数</button></div>
+      </div>
+      <div class="sj-dates">
+        <div class="sj-weekdays" aria-hidden="true"><span>一</span><span>三</span><span>五</span><span>日</span></div>
+        <div class="sj-scroll"><div class="sj-grid" role="group" aria-label="练习记录"></div></div>
+      </div>
+      <div class="sj-line">{% if mode == 'profile' %}<a href="{{ profile }}">回到今天</a>{% else %}<a href="{{ profile }}">练习记录　›</a>{% endif %}
+        <div class="sj-scale">少{% for i in [0,1,2,3,4] %}<b data-level="{{ i }}"></b>{% endfor %}多</div>
+      </div>
+    </div>
+    <aside class="sj-week">
+      <div class="sj-line"><h3>本周练习</h3><span class="sj-warm sj-streak"><i data-symbol="streak"></i>连续 {{ practice.streak }} 天</span></div>
+      <div class="sj-figures"><div><span>做题数</span><strong>{{ practice.tried }}</strong> 道</div><div><span>过题数</span><strong>{{ practice.passed }}</strong> 道</div></div>
+      {% if board %}<a class="sj-line" href="{{ board.url }}">{{ '团队' if inTeam else '全校' }}过题榜<span>{{ '第 ' + board.me.place + ' 名' if board.me else '未上榜' }}　›</span></a>
+      {% else %}<a href="{{ mine }}">查看提交　›</a>{% endif %}
+    </aside>
+  </section>
+{% endif %}
+{% if mode == 'profile' %}
+  <section class="sj-card">
+    <div class="sj-line"><h2>练习记录</h2><form action="{{ profile }}" method="get"><input type="date" name="date" aria-label="练习日期" min="2000-01-01" value="{{ practice.focus }}" max="{{ practice.today }}" required><button class="sj-btn">查看</button></form></div>
+    <div class="sj-summary sj-counts"><span>{{ practice.focus }}</span><span>做题数 {{ practice.current.tried }} 道</span><span>过题数 {{ practice.current.passed }} 道</span><span>提交次数 {{ practice.current.count }} 次</span></div>
+    {% for task in practice.detail %}
+      <div class="sj-line sj-item sj-practice-entry">
+        <div><a href="{{ task.href }}"><b>{{ task.title }}</b></a>
+          {% for entry in task.origins %}<a class="sj-origin" href="{{ entry.href }}">{{ entry.label }}</a>{% endfor %}
+        </div>
+        <span>{{ task.count }} 次提交　 <span class="{{ 'sj-warm' if task.state == '未通过' else 'sj-ok' }}">{{ task.state }}</span></span>
+      </div>
+    {% else %}<p class="sj-empty">当天没有练习记录。{% if problems %}　<a href="{{ problems }}">去题库练习</a>{% endif %}</p>{% endfor %}
+  </section>
+{% elif mode == 'home' %}
+  <div class="sj-columns">
+    <section class="sj-card">
+      <div class="sj-line"><h2><i data-symbol="tasks"></i>我的待办</h2>
+        <div class="sj-switch">{% for filter in ['全部','作业','训练与比赛'] %}<button type="button" data-filter="{{ filter }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ filter }}</button>{% endfor %}</div>
+      </div>
+      {% for task in todo %}
+        <div class="sj-line sj-item" data-kind="{{ task.kind }}">
+          <i data-symbol="{{ task.kind }}"></i>
+          <div class="sj-grow"><a class="sj-title" href="{{ task.href }}">{{ task.title }}</a><div>{{ task.group }}　<span class="{{ 'sj-warm' if task.urgent }}">{{ task.time }}</span></div></div>
+          {% if task.total and task.kind != '比赛' %}<div class="sj-progress">{{ task.done }} / {{ task.total }} 道<progress value="{{ task.done }}" max="{{ task.total }}"></progress></div>{% endif %}
+          {{ openTask(task) }}
+        </div>
+      {% endfor %}
+      <p class="sj-empty" data-empty {% if todo.length %}hidden{% endif %}>暂无待办　<a href="{{ teams }}#join">加入团队</a></p>
+      {% if starters.length %}<h3>入门练习</h3>{% for task in starters %}<a href="{{ task.href }}" class="sj-line sj-item"><b>{{ task.pid }}　{{ task.title }}</b><span>去练习　›</span></a>{% endfor %}{% endif %}
+    </section>
+    <section class="sj-card"><div class="sj-line"><h2><i data-symbol="比赛"></i>本周过题榜</h2>{% if board %}<a href="{{ board.url }}">{{ '团队榜' if inTeam else '全校榜' }}　›</a>{% endif %}</div>
+      {% for row in board.rows %}
+        <div class="sj-line sj-rank {{ 'sj-me' if row.uid == handler.user._id }}">
+          <b data-place="{{ row.place }}" aria-label="第 {{ row.place }} 名">{{ row.place }}</b><span class="sj-avatar">{{ row.name.slice(0,1) }}</span>
+          <div class="sj-grow">{% if row.href %}<a href="{{ row.href }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}{% if row.uid == handler.user._id %}　我{% endif %}</div>
+          <strong>{{ row.passed }} 道</strong>
+        </div>
+      {% else %}<p class="sj-empty">暂无排名</p>{% endfor %}
+    </section>
+  </div>
+{% elif mode == 'ranking' %}
+  <header class="sj-line sj-heading"><h1>排行榜</h1><details><summary>统计规则</summary>
+    <p>全校榜统计公开练习，团队榜统计本团队成员在团队题库的练习。作业、比赛和试运行不计入。做题数按不同题目计，过题数按首次通过日期计。同分并列，按北京时间周一开始统计。</p></details></header>
+  <section class="sj-card">
+    <form method="get" class="sj-line sj-controls">
+      <select name="team" aria-label="排名范围">{% for item in board.scopes %}<option value="{{ item.id }}" {% if item.active %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select>
+      <select name="period" aria-label="统计时段">{% for key,label in {week:'本周', month:'本月',all:'全部'} %}<option value="{{ key }}" {% if board.period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <div class="sj-switch">{% for key,label in {passed:'过题榜',tried:'做题榜'} %}<button name="metric" value="{{ key }}" aria-pressed="{{ 'true' if board.metric == key else 'false' }}">{{ label }}</button>{% endfor %}</div>
+    </form>
+    <div class="sj-summary">我的排名　{{ '第 ' + board.me.place + ' 名' if board.me else '未上榜' }}</div>
+    <div class="sj-scroll"><table><thead><tr><th>排名</th><th>同学</th><th>做题数</th><th>过题数</th><th></th></tr></thead>
+    <tbody>{% for row in board.rows %}<tr class="{{ 'sj-me' if row.uid == handler.user._id }}"><td>{{ row.place }}</td><td>{{ row.name }}</td><td>{{ row.tried }} 道</td><td>{{ row.passed }} 道</td>
+      <td>{% if row.href %}<a href="{{ row.href }}">查看提交</a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5">暂无排名</td></tr>{% endfor %}</tbody></table></div>
+    <div class="sj-line">{% if board.previous %}<a href="{{ board.previous }}">上一页</a>{% endif %}{% if board.next %}<a href="{{ board.next }}">下一页</a>{% endif %}</div>
+  </section>
+{% elif mode == 'teaching' %}
+  <header class="sj-line sj-heading">
+    <div><h1>教学工作台</h1>{{ handler.domain.name }}</div>
+    {% if courses.length > 1 %}<nav class="sj-switch" aria-label="切换团队">{% for course in courses %}<a href="{{ course.href }}" {% if course.current %}aria-current="page"{% endif %}>{{ course.name }}</a>{% endfor %}</nav>{% else %}<a href="{{ url('home_domain') }}">我的团队　›</a>{% endif %}
+  </header>
+  <div class="sj-stack">
+    <section class="sj-card">
+      <div class="sj-line">
+        <h2><i data-symbol="tasks"></i>教学任务</h2>
+        <span class="sj-summary">进行中 {{ active }} 项　·　作业未完成 {{ unfinished }} 人次</span>
+      </div>
+      <div class="sj-actions">
+        {% for link in links %}<a class="sj-btn{{ ' primary' if link.label == '布置作业' }}" href="{{ link.href }}">{{ link.label }}</a>{% endfor %}
+      </div>
+    </section>
+    <section class="sj-card">
+      <h2>近期作业与比赛</h2>
+      {% for item in events %}
+        <div class="sj-line sj-item sj-job">
+          <i data-symbol="{{ item.kind }}"></i>
+          <div class="sj-grow">
+            <a class="sj-title" href="{{ item.href }}">{{ item.title }}</a>
+            <div>{{ item.phase }}　{{ item.end }} {{ '结束' if item.kind == '比赛' else ('补交截止' if item.phase == '补交中' else '截止') }}</div>
+            {% if item.review %}<a href="{{ item.review.href }}" class="sj-review">第 {{ item.review.index }} 题有 {{ item.review.count }} {{ item.unit }}未通过　›</a>{% endif %}
+          </div>
+          <div class="sj-job-progress">
+            <b>{{ item.done }} / {{ item.total }} {{ item.unit }}完成</b>
+            <div>{{ item.submitted }} {{ item.unit }}已提交</div>
+          </div>
+          <div class="sj-line">{% if item.record %}<a href="{{ item.record }}">查看提交</a>{% endif %}{% if item.grades %}<a class="sj-btn" href="{{ item.grades }}">成绩分析</a>{% endif %}</div>
+        </div>
+      {% else %}<p class="sj-empty">暂无作业或比赛</p>{% endfor %}
+    </section>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

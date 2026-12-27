@@ -1,0 +1,16 @@
+{% import "components/home.html" as home with context %}
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj-shell">
+  <aside class="sj-rail" aria-label="个人设置">
+    <h2>{{ handler.user.displayName or handler.user.uname }}</h2>
+    {{ home.render_sidebar() }}
+    {% block home_sidebar %}{% endblock %}
+  </aside>
+  <div class="sj-panel">
+    {% set titles={home_messages:'通知',home_account:'账号设置',home_preference:'偏好设置',home_domain:'团队偏好',home_domain_account:'团队偏好',home_security:'安全设置',home_files:'我的文件'} %}
+    {% if titles[page_name] %}<header class="sj sj-line sj-heading"><h1>{{ titles[page_name] }}</h1><a href="{{ url('user_detail',uid=handler.user._id) }}">个人中心　›</a></header>{% endif %}
+    {% block home_content %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

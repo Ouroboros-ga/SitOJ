@@ -1,0 +1,33 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<form class="sj sj-card sj-send" method="post" enctype="multipart/form-data" data-sitoj-guard="off" data-sitoj-submit="native">
+  <div class="sj-line">
+    <b>{{ source }}</b>
+    {% if fileOnly or objective %}
+    <input type="hidden" name="lang" value="_">
+    {% else %}
+    <label>编程语言
+      <select name="lang" required>
+        {% for lang in langs %}<option value="{{ lang.id }}" {% if lang.id == handler.user.codeLang %}selected{% endif %}>{{ lang.label }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+  </div>
+  {% if not fileOnly %}
+    <label class="sj-send-source">{{ '答案' if objective else '代码' }}
+      <textarea name="code" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" rows="14" placeholder="{{ '粘贴答案' if objective else '粘贴代码' }}" aria-describedby="sj-send-warning"></textarea>
+    </label>
+  {% endif %}
+  <div class="sj-line sj-send-upload">
+    <label>{{ '' if fileOnly else '或' }}上传{{ '答案' if objective or fileOnly else '代码' }}文件
+      <input type="file" name="file" {% if fileOnly %}required{% endif %}>
+    </label>
+    <button type="button" data-remove-file class="sj-btn" hidden>移除文件</button>
+  </div>
+  <p role="alert" id="sj-send-warning"></p>
+  <div class="sj-line">
+    <span>{{ '答案' if fileOnly or objective else '代码' }}可见范围　{{ scope }}</span>
+    <button class="sj-btn primary">{{ title }}</button>
+  </div>
+</form>
+{% endblock %}

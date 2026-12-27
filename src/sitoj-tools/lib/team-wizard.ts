@@ -122,9 +122,9 @@ const INVITE_CODE_RE = /^[a-zA-Z0-9]{4,64}$/;
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 
 export const TEAM_PRESET_LABELS: Record<TeamPreset, string> = {
-    course: '课程教学（仅成员可见 + 自动生成邀请码）',
-    team: '集训/出题（私有 + 禁止外部引用防泄题）',
-    public: '公开团队（开放浏览与自助练习）',
+    course: '课程教学',
+    team: '集训 / 出题组',
+    public: '公开练习区',
 };
 
 export interface TeamJoinSettings {
@@ -189,15 +189,15 @@ function defaultBulletinForPreset(preset: TeamPreset, name: string): string {
     if (preset === 'course') {
         return `### 欢迎加入「${name}」
 
-本团队为课程教学空间，仅面向本班成员开放。
+本团队仅对本班成员开放。
 
 - 请在顶部菜单进入 **题单**、**作业** 与 **比赛** 完成课程练习。
 - 如需补交或查看成绩，请留意任课教师通知。`;
     }
     if (preset === 'team') {
-        return `### 「${name}」内部空间
+        return `### 「${name}」
 
-本团队为集训队/出题组私有空间，题面与题单默认不对外公开。
+题目和题单仅本团队可见。
 
 - 请妥善保管内部题目与测试数据，避免在赛前外传。`;
     }
@@ -226,7 +226,7 @@ export function buildTeamCreationPlan(
 
     const rawPreset = typeof input.preset === 'string' ? input.preset.trim() : 'course';
     if (rawPreset !== 'course' && rawPreset !== 'team' && rawPreset !== 'public') {
-        return { ok: false, error: '请选择有效的团队场景预设。', field: 'preset' };
+        return { ok: false, error: '请选择团队类型。', field: 'preset' };
     }
     const preset: TeamPreset = rawPreset;
 

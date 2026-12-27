@@ -1,0 +1,49 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj" data-view="settings">
+  <header class="sj-line sj-heading"><div><h1>团队设置</h1>{{ handler.domain.name }}</div>
+    <div class="sj-line"><a href="{{ url('domain_dashboard') }}">团队管理</a><button type="button" class="sj-btn primary" data-student-preview>预览学生视角</button></div>
+  </header>
+  <div class="sj-stack">
+    <form class="sj-card" method="post" data-sitoj-guard="off" data-sharing="{{ handler.domain.name }}" data-enabled="{{ 'yes' if sharing.enabled else 'no' }}">
+      <div class="sj-line">
+        <h2><i data-symbol="code"></i>团队代码共享</h2>
+        {% if courses.length > 1 %}<nav class="sj-switch" aria-label="切换团队">{% for c in courses %}<a href="{{ c.href }}" {% if c.current %}aria-current="page"{% endif %}>{{ c.name }}</a>{% endfor %}</nav>{% endif %}
+      </div>
+      <div class="sj-line sj-share-toggle">
+        <div><label for="sj-toggle"><b>允许成员互看代码</b></label><div>包括已通过和未通过的代码。</div></div>
+        <label><span data-enabled-label></span><input id="sj-toggle" type="checkbox" role="switch" name="enabled" aria-label="允许成员互看代码" {% if sharing.enabled %}checked{% endif %}></label>
+      </div>
+      <div class="sj-share-options">
+        <label>作业代码<select name="homework"><option value="never">仅本人和授权教师可见</option><option value="after" {% if sharing.homework %}selected{% endif %}>截止后开放</option></select></label>
+        <label>比赛代码<select name="contest"><option value="never">仅本人和裁判可见</option><option value="after" {% if sharing.contest %}selected{% endif %}>赛后开放</option></select></label>
+      </div>
+      <div class="sj-summary">更改仅影响本团队，包括历史提交。公开练习不受影响。</div>
+      <div class="sj-line"><span role="status" class="sj-ok" data-save-state>{% if saved %}已保存{% endif %}</span>
+        <button class="sj-btn primary" name="confirm" value="save">保存设置</button>
+      </div>
+    </form>
+    <section class="sj-card">
+      <h2><i data-symbol="eye"></i>代码可见范围</h2>
+      <div class="sj-scroll"><table><thead><tr><th>来源</th><th>进行中</th><th>结束后</th></tr></thead>
+        <tbody>{% for kind,title in {public:'公开练习',team:'团队练习',homework:'作业',contest:'比赛'} %}
+          <tr data-source="{{ kind }}"><td>{{ title }}</td><td></td><td></td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      <p class="sj-note">作业允许补交时，以补交截止时间为准。比赛还需允许赛后查看代码并已解榜。</p>
+    </section>
+  </div>
+  <dialog class="sj-dialog" data-sharing-dialog aria-labelledby="sj-setting-title" aria-describedby="sj-setting-change">
+    <h2 id="sj-setting-title"></h2>
+    <p id="sj-setting-change" class="sj-summary"></p>
+    <div class="sj-line">
+      <button type="button" class="sj-btn" data-cancel autofocus>取消</button>
+      <button type="button" class="sj-btn primary" data-approve></button>
+    </div>
+  </dialog>
+  <dialog class="sj-dialog" data-student-dialog aria-label="学生视角">
+    <div class="sj-line"><h2>学生视角 · {{ handler.domain.name }}</h2><button type="button" class="sj-btn" data-close>关闭</button></div>
+    <p class="sj-note">同学提交</p><div data-viewer></div>
+  </dialog>
+</div>
+{% endblock %}

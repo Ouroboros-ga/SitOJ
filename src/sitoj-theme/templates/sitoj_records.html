@@ -1,0 +1,57 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj sj-stack sj-records">
+  <section class="sj-card">
+    <div class="sj-line sj-record-heading">
+      <h2>{% if back %}<a href="{{ back }}">{{ source }}</a>{% else %}{{ source }}{% endif %}</h2>
+      <span>{{ '代码可见范围 · ' + scope if scope else '代码可见范围以提交详情为准' }}</span>
+    </div>
+    <form method="get" class="sj-record-filters">
+      {% if all %}<input type="hidden" name="all" value="1">{% endif %}
+      {% if allDomain %}<input type="hidden" name="allDomain" value="1">{% endif %}
+      <label class="filter-user">提交人<input name="uidOrName" type="text" class="textbox" value="{{ filterUidOrName }}" autocomplete="off" placeholder="用户名或编号"></label>
+      <label>题目<input name="pid" type="text" class="textbox" value="{{ filterPid }}" placeholder="题目编号"></label>
+      <label>作业或比赛<input name="tid" type="text" class="textbox" value="{{ filterTid }}" placeholder="选择作业或比赛"></label>
+      <label>语言<select class="compact select" name="lang"><option value="">全部语言</option></select></label>
+      <label>评测结果<select class="compact select" name="status">
+        <option value="">全部结果</option>
+        {% for id, text in verdicts %}<option value="{{ id }}" {% if typeof(filterStatus) == 'number' and filterStatus == id %}selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select></label>
+      <div class="sj-line"><button class="sj-btn primary">筛选</button><a class="sj-btn" href="{{ reset }}">重置</a></div>
+    </form>
+  </section>
+  <section class="section">
+    <div class="section__body no-padding sj-scroll">
+      {% if rdocs.length %}
+      <table class="data-table record_main__table">
+        <thead><tr>
+          <th class="col--status record-status--border">评测结果</th>
+          <th class="col--problem">题目</th><th class="col--submit-by">提交人</th>
+          <th class="col--time">耗时</th><th class="col--memory">内存</th><th class="col--lang">语言</th>
+          <th class="col--submit-at">提交时间</th>
+        </tr></thead>
+        <tbody>
+        {% for rdoc in rdocs %}
+          {% set udoc = udict[rdoc.uid] %}{% set pdoc = pdict[rdoc.pid] %}
+          {% include 'record_main_tr.html' %}
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<div class="sj-empty">没有符合条件的记录。　<a href="{{ reset }}">重置</a></div>{% endif %}
+    </div>
+    {% if previous or next %}
+    <div class="sj-line sj-record-pager">
+      {% if previous %}<a class="sj-btn" href="{{ previous }}">上一页</a>{% endif %}
+      <span>第 {{ page }} 页</span>
+      {% if next %}<a class="sj-btn" href="{{ next }}">下一页</a>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+  {% if statistics %}
+  <section class="sj-card"><h2>提交统计</h2><div class="sj-line sj-record-totals">
+    {% for k, name in [['d5min','近 5 分钟'],['d1h','近 1 小时'],['day','近一天'],['week','近一周'],['month','近一个月'],['year','近一年'],['total','全部']] %}
+    <span>{{ name }}　<b>{{ statistics[k] }}</b></span>{% endfor %}
+  </div></section>
+  {% endif %}
+</div>
+{% endblock %}

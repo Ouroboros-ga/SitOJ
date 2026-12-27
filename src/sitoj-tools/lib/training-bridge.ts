@@ -329,7 +329,7 @@ export function validateBridgeForm(
             return { ok: false, error: '请填写有效的作业截止日期（YYYY-MM-DD）与时间（HH:MM）。' };
         }
         if (endMs <= beginMs) {
-            return { ok: false, error: '作业截止时间必须晚于开始时间。' };
+            return { ok: false, error: '截止时间须晚于开始时间。' };
         }
     }
 

@@ -120,6 +120,7 @@ const HEADER_ALIASES: Record<string, RosterFieldKey> = {
     display_name: 'displayName',
     显示名: 'displayName',
     域内显示名: 'displayName',
+    团队内显示名: 'displayName',
     座位队名: 'displayName',
     password: 'password',
     pwd: 'password',
@@ -313,6 +314,14 @@ export async function planRosterSync(
         const matchedBySid = await store.findUserByStudentId(row.studentId);
         const matched = matchedBySid ?? await store.findUserByUsername(row.studentId);
 
+        if (matched?.studentId && matched.studentId.toLowerCase() !== row.studentId.toLowerCase()) {
+            items.push({
+                line: row.line, studentId: row.studentId, name: row.name, group: row.group,
+                targetDisplayName, password: '', action: 'error',
+                reason: `第 ${row.line} 行学号与已有账号不符，请核对后再同步。`,
+            });
+            continue;
+        }
         if (matched) {
             items.push({
                 line: row.line,
@@ -357,7 +366,7 @@ export async function planRosterSync(
                 password: '',
                 action: 'blocked_permission',
                 email: targetEmail,
-                reason: '需要系统管理员权限（PRIV_EDIT_SYSTEM）才能新建全站账号',
+                reason: '请联系系统管理员创建账号。',
             });
             continue;
         }
@@ -468,7 +477,7 @@ export async function executeRosterSync(
 
     const createdCredentialsCsv = createdCredentials.length > 0
         ? serializeCsv(
-            ['学号', '用户名', '邮箱', '域内显示名', '用户组', '初始密码'],
+            ['学号', '用户名', '邮箱', '团队内显示名', '分组', '初始密码'],
             createdCredentials.map((c) => [c.studentId, c.username, c.email, c.displayName, c.group, c.password]),
             { bom: true },
         )
