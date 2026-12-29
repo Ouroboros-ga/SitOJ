@@ -1,7 +1,9 @@
+import { join } from 'node:path';
 import {
     ContestModel, DomainModel, Handler, PERM, PRIV, ProblemModel, SettingModel, STATUS, UserModel, moment, type Context,
 } from 'hydrooj';
 import { activity, leaderboard, memberships, refreshBoards, tasks } from './lib/dashboard';
+import { installStylesheet } from './lib/stylesheet';
 import { canReviewCode, installSharing, scopeFor } from './lib/sharing';
 import { pageFrame, teaches } from './lib/frame';
 import { publishingPage } from './lib/publishing';
@@ -209,6 +211,7 @@ async function portal(h: Handler, mode: 'home' | 'profile' | 'ranking') {
 }
 
 export async function apply(ctx: Context) {
+    installStylesheet(ctx, join(__dirname, 'frontend'));
     installSharing(ctx);
     ctx.on('handler/after/RecordList#get', async (h: Handler) => {
         if (h.request.json && h.request.query.sitojHistory === '1' && Array.isArray(h.response.body?.rdocs)) {

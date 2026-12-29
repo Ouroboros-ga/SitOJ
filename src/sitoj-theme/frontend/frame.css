@@ -291,3 +291,31 @@ body:has(.sj-event-head [data-countdown]) .contest-timer {display:none}
   .sj-team-grid .sj-card {gap:16px}
   .sj-compact label {align-items:stretch;flex-direction:column}
 }
+/* Keep Hydro's startup indicator out of the content. Fast switches need no animation. */
+body > .page-loader {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+body > .page-loader > .loader {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--sitoj-primary);
+  transform-origin: left;
+  transform: scaleX(0);
+  animation: sj-loading 6s 300ms ease-out forwards;
+}
+@keyframes sj-loading {
+  0% { transform: scaleX(0) }
+  20% { transform: scaleX(.6) }
+  100% { transform: scaleX(.95) }
+}
+@media (prefers-reduced-motion: reduce) {
+  body > .page-loader > .loader { animation: none }
+}

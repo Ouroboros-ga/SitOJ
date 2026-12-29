@@ -1,11 +1,3 @@
-import './sitoj-theme.css';
-import './portal.css';
-import './workspace.css';
-import './frame.css';
-import './teaching.css';
-import './publish.css';
-import './records.css';
-import './library.css';
 import { initFrame } from './frame';
 import { initPortal } from './portal';
 import { initSitOjFormGuard } from './sitoj-form-guard';

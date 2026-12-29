@@ -74,7 +74,7 @@ flowchart LR
 ### 3.2 `src/sitoj-theme/` 品牌与主题机制
 
 - **静态资源覆盖（`public/`）**：提供透明底多尺寸绍兴理工学院校徽（`sitoj-logo.png`、默认顶栏覆盖路径 `components/navigation/nav-logo-small_dark.png`）及全套 `favicon-*.png` / `favicon.ico` / `apple-touch-icon-180x180.png` / `android-chrome-192x192.png`。在 `addon.json` 中置于 `@hydrooj/ui-default` 之后即可零配置接管顶栏 Logo 与标签页图标。
-- **前端样式与品牌注入（`frontend/`）**：[sitoj-theme.page.ts](../src/sitoj-theme/frontend/sitoj-theme.page.ts) 导入 [sitoj-theme.css](../src/sitoj-theme/frontend/sitoj-theme.css)，由 `@hydrooj/ui-default` 在启动时通过 `esbuild` 自动注入全站样式，将默认淡蓝色统一为校徽主题蓝 `#3A4998`（含暗色模式 `#8FA0F2` / `#4E60B8` 对比度适配及 `forced-colors` 支持），并挂载 `SitOJ` 品牌名称与 `theme-color`。
+- **前端样式与品牌注入（`frontend/`）**：[stylesheet.ts](../src/sitoj-theme/lib/stylesheet.ts) 在启动时按顺序合并主题样式，在完整页面的 `<head>` 中引入带内容版本号的样式表，确保首次绘制前生效。新增样式表请更新该文件的列表，避免在页面脚本中重复导入。[sitoj-theme.css](../src/sitoj-theme/frontend/sitoj-theme.css) 定义校徽主题蓝 `#3A4998`、暗色模式和强制颜色模式适配。[sitoj-theme.page.ts](../src/sitoj-theme/frontend/sitoj-theme.page.ts) 负责品牌名称、`theme-color` 和页面交互。
 
 ### 3.3 `src/sitoj-tools/` 分层设计
 

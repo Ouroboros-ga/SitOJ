@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { installStylesheet, themeStyles, withStylesheet } from '../../src/sitoj-theme/lib/stylesheet';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(testDir, '../..');
@@ -83,13 +84,55 @@ test('sitoj-theme CSS overrides default light-blue palette with school emblem bl
     assert.ok(!css.includes('forced-color-adjust: none'), '不得使用 forced-color-adjust: none');
 });
 
-test('sitoj-theme frontend entry imports stylesheet and updates theme-color', () => {
+test('页面脚本只更新品牌信息和交互，不再重复注入样式', () => {
     const entryPath = resolve(themeDir, 'frontend/sitoj-theme.page.ts');
     const entry = readFileSync(entryPath, 'utf-8');
-    assert.ok(entry.includes("import './sitoj-theme.css';"), '入口必须导入 ./sitoj-theme.css');
+    assert.doesNotMatch(entry, /import\s+['"][^'"]+\.css['"]/);
     assert.ok(entry.includes('#3A4998'), '入口必须同步设置 #3A4998 theme-color');
     assert.ok(entry.includes('sitoj-logo.png?v='), '入口必须包含带版本号的校徽 URL 破除缓存');
     assert.ok(entry.includes('link[rel*="icon"]'), '入口必须刷新 favicon 缓存');
+});
+
+const frontend = resolve(themeDir, 'frontend');
+const layout = '<!DOCTYPE html>\n<html lang="zh" data-app="Hydro">\n<head>'
+    + '<link rel="stylesheet" href="/theme.css"></head><body><script src="/entry.js"></script></body></html>';
+
+test('首屏在脚本执行前按原顺序加载整套样式，片段保持原样', () => {
+    const { css, href } = themeStyles(frontend);
+    assert.match(href, /^\/sitoj-theme\.[a-f0-9]{16}\.css$/);
+    const sheets = ['sitoj-theme', 'portal', 'workspace', 'frame', 'teaching', 'publish', 'records', 'library'];
+    assert.equal(css, sheets.map(name => readFileSync(resolve(frontend, name + '.css'), 'utf8')).join('\n'));
+    const html = withStylesheet(layout, href);
+    assert.ok(html.includes('href="/theme.css"><link rel="stylesheet" data-sitoj-theme href="' + href + '">\n</head>'));
+    assert.equal(withStylesheet(html, href), html);
+    for (const fragment of ['<div>题库</div>', layout.replace('data-app="Hydro"', ''), layout.split('</head>')[0]]) {
+        assert.equal(withStylesheet(fragment, href), fragment);
+    }
+});
+
+test('完整页面和错误页加载主题，下载和 JSON 保持原样，只有当前版本可长期缓存', async () => {
+    let middleware;
+    installStylesheet({
+        on() {},
+        inject(_, apply) {
+            apply({ server: { addServerLayer(name, layer) { middleware = layer; } } });
+        },
+    } as any, frontend);
+    const { css, href } = themeStyles(frontend);
+    for (const [type, disposition] of [['text/html', ''], ['text/html', 'attachment'], ['application/json', '']]) {
+        const c = { method: 'GET', path: '/p', status: 404, type: '', body: '', response: { get: () => disposition } };
+        await middleware(c, async () => { c.type = type; c.body = layout; });
+        assert.equal(c.status, 404);
+        assert.equal(c.body, type === 'text/html' && !disposition ? withStylesheet(layout, href) : layout);
+    }
+    for (const path of [href, '/sitoj-theme.0000000000000000.css']) {
+        const headers = new Map();
+        const c = { method: 'GET', path, set: headers.set.bind(headers), type: '', body: '' };
+        await middleware(c, () => assert.fail('主题请求不应执行页面路由'));
+        assert.equal(c.type, 'text/css');
+        assert.equal(c.body, css);
+        assert.equal(headers.get('Cache-Control'), path === href ? 'public, max-age=31536000, immutable' : 'no-store');
+    }
 });
 
 test('sitoj-theme homepage motto template replaces external hitokoto cleanly', () => {
