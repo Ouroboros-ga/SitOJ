@@ -137,7 +137,7 @@ test('teacher homework downloads retain roster columns and differentiate assignm
         assert.equal(h.args.view, 'default');
         nativeResponse(h);
         Object.assign(h.response.body, {
-            groups: await UserModel.listGroup(),
+            groups: [], // a homework teacher without contest editing rights
             udict: { 3: { uname: 'teacher-visible', studentId: '202601', displayName: '小陈' }, 4: { uname: 'b' }, 5: { uname: 'c' } },
             rows: [[{ type: 'user', value: '成员' }, { type: 'total_score', value: '得分' }, { type: 'problem', value: 'A' }],
                 ...[3, 4, 5].map(raw => [{ type: 'user', raw }, { type: 'string', value: '0' },
@@ -174,6 +174,7 @@ test('public participant identifiers are opaque in rows, team lists, filters and
         nativeResponse(h);
         const uid = 991827364;
         h.response.body.rows[1][0].raw = uid;
+        h.response.body.rows[1][1].raw = 'lookup-record';
         Object.assign(h.response.body, {
             udict: { [uid]: { uname: 'hidden', teamMembers: [uid] } },
             groups: [{ name: '小组', uids: [uid] }, { name: String(uid), uids: [uid] }],
@@ -182,7 +183,7 @@ test('public participant identifiers are opaque in rows, team lists, filters and
         });
         await after(h);
         const d = h.response.body;
-        assert.doesNotMatch(JSON.stringify(d), /991827364|hidden|ghost/);
+        assert.doesNotMatch(JSON.stringify(d), /991827364|hidden|ghost|lookup-record/);
         if (channel === 'classic') {
             assert.equal(d.rows[1][0].type, 'string');
             assert.equal(h.response.template, 'sitoj_scoreboard_classic.html');

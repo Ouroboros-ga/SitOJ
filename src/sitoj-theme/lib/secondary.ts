@@ -89,7 +89,12 @@ function installBoardProtection(ctx: Context) {
             d.boardLocked = policy.locked;
             if (policy.projectDownload) {
                 if (d.withheld) throw new Error();
-                const rows = exportCells(d.rows, policy.privateInfo ? { udict: d.udict, groups: d.groups } : undefined);
+                // Hydro's default group fetcher checks contest editing even on
+                // homework. A homework teacher may have only homework rights.
+                const roster = policy.privateInfo && t.rule === 'homework'
+                    && (h.user.hasPerm(PERM.PERM_EDIT_HOMEWORK) || h.user.own(t, PERM.PERM_EDIT_HOMEWORK_SELF));
+                const groups = roster ? await UserModel.listGroup(h.domain._id) : d.groups;
+                const rows = exportCells(d.rows, policy.privateInfo ? { udict: d.udict, groups } : undefined);
                 const file = policy.view === 'csv' ? boardCsv(rows)
                     : await h.renderHTML('contest_scoreboard_download_html.html', { rows, tdoc: t });
                 h.binary(file, t.title + '.' + policy.view);

@@ -188,6 +188,12 @@ export function projectBoard(d: any, access: Pick<Access, 'uid' | 'team' | 'lock
             if (access.locked && (c.type === 'record' || c.type === 'records')) {
                 return { type: 'record', value: scoreText(c.value), score: c.score };
             }
+            if (!access.privateInfo && uid !== access.uid && uid !== access.team) {
+                // Record detail pages contain a profile link. Keep the result,
+                // including paired corrections, without exposing its lookup ID.
+                if (c.type === 'record') return { ...c, raw: undefined };
+                if (c.type === 'records') return { ...c, raw: c.raw.map(({ value, score }) => ({ value, score })) };
+            }
             return c;
         });
     });
