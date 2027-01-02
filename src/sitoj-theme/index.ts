@@ -6,10 +6,11 @@ import { activity, invalidateDomainBoards, leaderboard, memberships, refreshBoar
 import { installStylesheet } from './lib/stylesheet';
 import { installSharing, scopeFor } from './lib/sharing';
 import { pageFrame, teaches } from './lib/frame';
-import { publishingPage } from './lib/publishing';
+import { installPublishing, publishingPage } from './lib/publishing';
 import { authoringPage, StatementPreviewHandler } from './lib/author';
 import { readableRecords, recordDetailPage, recordsPage } from './lib/records';
-import { memberPage } from './lib/members';
+import { installMemberInlineTools, memberPage } from './lib/members';
+import { installTeamSettings } from './lib/settings';
 import { accountPage, installAccountEnhancements } from './lib/account';
 import { publicProfile, statisticsPage } from './lib/details';
 import { invalidateLibraryTagCache, libraryPage } from './lib/library';
@@ -30,8 +31,7 @@ function teacherLinks(h: Handler) {
         [PERM.PERM_EDIT_DOMAIN, '转为作业', 'sitoj_training_bridge'],
         [PERM.PERM_EDIT_DOMAIN, '花名册', 'sitoj_roster_sync'],
         [PERM.PERM_EDIT_DOMAIN, '成绩单', 'sitoj_grade_export'],
-        [PERM.PERM_EDIT_DOMAIN, '团队代码共享', 'sitoj_sharing'],
-        [PERM.PERM_EDIT_DOMAIN, '团队设置', 'domain_dashboard'],
+        [PERM.PERM_EDIT_DOMAIN, '团队设置', 'sitoj_settings'],
     ];
     return links.filter(([perm]) => h.user.hasPerm(perm))
         .map(([, label, route]) => ({
@@ -183,6 +183,9 @@ export async function apply(ctx: Context) {
     });
     installAccountEnhancements(ctx);
     installTeamJoin(ctx);
+    installTeamSettings(ctx);
+    installMemberInlineTools(ctx);
+    installPublishing(ctx);
 
     ctx.on('handler/after/RecordList#get', async (h: Handler) => {
         if (h.request.json && h.request.query.sitojHistory === '1' && Array.isArray(h.response.body?.rdocs)) {
