@@ -12,14 +12,15 @@ test('A · 私有团队的访客免邮件注册，学号可忽略大小写登录
     assert.equal((await teams.getDictUserByDomainId(user._id)).system.displayName, '林同学');
     assert.equal(await teams.getMultiUserInDomain('alpha', { uid: user._id }).next(), null);
     async function login(uname) {
-        const h = await request('/login', { uid: 0, body: { uname } });
+        const h = await request('/login', { uid: 0, body: { uname, password: body.password } });
         await event('handler/before/UserLogin#post', h);
-        return users.getByUname('alpha', h.args.uname);
+        await h.post(h.args);
+        return h.session.uid;
     }
-    assert.equal((await login('aB.2027'))._id, user._id);
-    assert.equal(await login('aBX2027'), null);
+    assert.equal(await login('aB.2027'), user._id);
+    await assert.rejects(login('aBX2027'), api.UserNotFoundError);
     await users.setById(2, { studentId: 'AB.2027' });
-    assert.equal(await login('ab.2027'), null);
+    await assert.rejects(login('ab.2027'), api.UserNotFoundError);
 });
 
 test('A · 存量用户名占用学号时保留草稿，启用验证码时 GET 和 POST 均转原生注册', async () => {
@@ -157,8 +158,8 @@ test('B · 同一条历史评测仅在团队共享开启且双方都在队时向
     const pid = await api.ProblemModel.add('alpha', '', '求和', '题面', 2);
     const rid = await records.add('alpha', pid, uid, 'c', 'int secret;', false);
     await records.update('alpha', rid, { status: 1, score: 100 });
-    async function detail(viewer) {
-        const h = await request('/record/:rid', { uid: viewer, query: { rid: String(rid) } });
+    async function detail(viewer, query = {}) {
+        const h = await request('/record/:rid', { uid: viewer, params: { rid: String(rid) }, query });
         await h.prepare(h.args);
         await event('handler/before/RecordDetail#get', h);
         await h.get(h.args);
@@ -173,10 +174,24 @@ test('B · 同一条历史评测仅在团队共享开启且双方都在队时向
     }
     assert.equal((await detail(uid)).rawCode, 'int secret;');
     assert.equal((await detail(peer)).rawCode, '');
+    await assert.rejects(detail(peer, { download: '1' }), api.PermissionError);
     await visit('/domain/code-sharing', { body: { confirm: 'save', enabled: 'on' } });
     const shared = await detail(peer);
     assert.equal(shared.rawCode, 'int secret;');
     assert.equal(shared.downloadHref, '');
+    await teams.addRole('alpha', 'reader', api.PERM.PERM_DEFAULT | api.PERM.PERM_READ_RECORD_CODE);
+    await teams.setUserRole('alpha', peer, 'reader', true);
+    const live = await request('/record-detail-conn', { uid: peer, query: { rid: String(rid), noTemplate: '1' } });
+    const received = Promise.withResolvers();
+    live.conn = { send: received.resolve };
+    await event('handler/create/ws', live);
+    await live.prepare(live.args);
+    try {
+        const payload = JSON.parse(await received.promise);
+        assert.equal(payload.rdoc.status, 1);
+        assert.equal(payload.rdoc.code, '');
+    } finally { clearTimeout(live.disconnectTimeout); }
+    await teams.setUserRole('alpha', peer, 'default', true);
     await teams.setUserInDomain('alpha', uid, { join: false });
     assert.equal((await detail(peer)).rawCode, '');
     await teams.setUserRole('alpha', uid, 'default', true);
@@ -198,10 +213,13 @@ test('B · 首页跨班切换只展示本班任务和排名，正式判题后更
     assert.deepEqual((await home('blue')).todo.map(t => t.title), ['blue作业']);
     await records.add('red', 1, uid, 'c', 'sample', false, { type: 'pretest', input: ['1'] });
     assert.equal((await home('red')).practice.tried, 0);
+    await api.ContestModel.add('red', '新增练习', '', 2, 'homework', start, end, [1], false, { penaltySince: end, assign: [] });
     const rid = await records.add('red', 1, uid, 'c', 'official', false);
     const result = await records.update('red', rid, { status: 1, score: 100 });
     await event('record/change', result);
     const red = await home('red');
+    assert.deepEqual(red.todo.map(t => t.title).sort(), ['red作业', '新增练习']);
+    assert.deepEqual((await home('blue')).todo.map(t => t.title), ['blue作业']);
     assert.equal(red.practice.passed, 1);
     assert.equal(red.board.me.passed, 1);
     assert.deepEqual((await home('blue')).board.rows, []);
@@ -463,6 +481,17 @@ test('D · 从本团队、总题库或题单选题，分页总数覆盖末页，
         body: { mode, hideImported: '1', items: [{ sourceDomainId: 'system', docId: 1 }] } })).response;
     for (const mode of ['preview', 'commit']) assert.equal((await publish(mode)).status, 403);
     await teams.edit('system', { share: domainId });
+    const viewer = await users.create('pupil@example.org', 'pupil', 'local-only');
+    const readOnly = api.PERM.PERM_VIEW | api.PERM.PERM_VIEW_PROBLEM;
+    await teams.addRole(domainId, 'readonly', readOnly);
+    await teams.setUserRole(domainId, viewer, 'readonly', true);
+    await assert.rejects(visit(catalog, { domainId, uid: viewer }), api.PermissionError);
+    const importOne = () => visit(resolve, { domainId, uid: viewer,
+        body: { mode: 'commit', items: [{ sourceDomainId: 'system', docId: 1 }] } });
+    assert.equal((await importOne()).response.status, 403);
+    await teams.addRole(domainId, 'assigner', readOnly | api.PERM.PERM_CREATE_HOMEWORK);
+    await teams.setUserRole(domainId, viewer, 'assigner', true);
+    assert.equal((await importOne()).response.status, 403);
     assert.equal((await get({ source: 'system' })).body.canImport, true);
     assert.equal((await publish('preview')).body.items[0].title, '总题库1');
     assert.equal(await problems.count(domainId, {}), 1);
@@ -828,14 +857,16 @@ test('E · 题解、讨论和个人偏好保留原生提交字段，classic=1 �
     const browser = await require('playwright').chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' });
     t.after(() => browser.close());
     const tab = await browser.newPage({ javaScriptEnabled: false });
-    for (const [template, data, fields] of [
-        ['problem_solution.html', { pdoc: await api.ProblemModel.get('alpha', pid), udict: {}, psdocs: [], pscount: 0 }, ['content', 'operation']],
-        ['discussion_create.html', { vnode: { title: '习题讨论' } }, ['title', 'content']],
-        ['home_settings.html', { category: 'preference', page_name: 'home_preference',
-            current: await api.UserModel.getById('alpha', 2), settings: api.SettingModel.PREFERENCE_SETTINGS }, ['viewLang']],
+    for (const [path, params, template, fields] of [
+        ['/p/:pid/solution', { pid: String(pid) }, 'problem_solution.html', ['content', 'operation']],
+        ['/discuss/:type/:name/create', { type: 'problem', name: String(pid) }, 'discussion_create.html', ['title', 'content']],
+        ['/home/settings/:category', { category: 'preference' }, 'home_settings.html', ['viewLang']],
     ]) {
         for (const query of [{}, { classic: '1' }]) {
-            const h = await page(template, { query }, { ...data });
+            const h = await request(path, { params, query });
+            await h._prepare?.(h.args);
+            await h.get(h.args);
+            await event('handler/after', h);
             assert.equal(h.response.template, query.classic ? template : 'sitoj_' + template);
             await tab.setContent(render(h));
             const form = tab.locator('form[method=post]').filter({ has: tab.locator('[name="' + fields[0] + '"]') });
@@ -844,5 +875,32 @@ test('E · 题解、讨论和个人偏好保留原生提交字段，classic=1 �
             if (template === 'problem_solution.html') assert.equal(await form.locator('[name=operation]').inputValue(), 'submit');
             assert.ok(await form.locator('[type=submit]:enabled').count(), template);
         }
+    }
+});
+
+test('E · 选择比较方式发出的配置可定位安装包内的 testlib 比较器，传输中断仍可更正后重试', async t => {
+    const pid = await api.ProblemModel.add('alpha', 'P314', '精度', '误差', 2);
+    const data = [fileVersion('config.yaml'), fileVersion('1.in'), fileVersion('1.out')];
+    await api.ProblemModel.edit('alpha', pid, { data, config: basicConfig });
+    const page = await editor(t, pid);
+    // Stop at the outbound multipart upload, with no access to the operator's object store.
+    await page.route('**/files', route => route.abort());
+    await page.fill('[name=ms]', '2000');
+    for (const [label, kind, checker] of [
+        ['标准比较', 'default'], ['严格比较', 'strict'], ['逐行比较', 'testlib', 'fcmp'],
+        ['浮点误差 10⁻⁴', 'testlib', 'rcmp4'], ['浮点误差 10⁻⁶', 'testlib', 'rcmp6'], ['浮点误差 10⁻⁹', 'testlib', 'rcmp9'],
+    ]) {
+        await page.selectOption('[name=comparison]', { label });
+        const outgoing = page.waitForRequest('**/files');
+        await page.click('[data-save-task]');
+        const req = await outgoing;
+        const form = await new Response(req.postDataBuffer(), { headers: req.headers() }).formData();
+        assert.equal(form.get('filename'), 'config.yaml');
+        const config = api.yaml.load(await form.get('file').text());
+        assert.equal(config.time, '2000ms');
+        assert.equal(config.checker_type, kind);
+        assert.equal(config.checker, checker);
+        if (checker) require.resolve('@hydrooj/hydrojudge/vendor/testlib/checkers/' + config.checker + '.cpp');
+        await page.locator('[data-save-task]:enabled').waitFor();
     }
 });

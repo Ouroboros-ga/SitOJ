@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { before, after } = require('node:test');
 require('@hydrooj/register');
 const routes = new Map();
-let mongo, client, hydro;
+let mongo, client, hydro, mixin;
 const api = {};
 after(async () => {
     await client?.close();
@@ -45,7 +45,18 @@ before(async () => {
         db, on: app.on.bind(app), injectUI() {}, inject() {},
         Route(name, path, Handler) { routes.set(path, { name, Handler }); },
     };
-    for (const name of ['record', 'problem', 'training']) await require('hydrooj/src/handler/' + name).apply(ctx);
+    // Register Hydro's real permission, pagination and rate-limit mixins without opening an HTTP listener.
+    const server = {
+        addHandlerLayer() {}, setDefaultContext() {}, addServerLayer() {}, addWSLayer() {}, addLayer() {},
+        handlerMixin(methods) { mixin = methods; }, httpHandlerMixin() {}, wsHandlerMixin() {},
+    };
+    await require('hydrooj/src/service/server').apply({
+        plugin() {}, i18n: app.i18n,
+        inject: (_, setup) => setup({ server, on() {}, plugin() {}, inject() {} }),
+    });
+    assert.ok(mixin?.limitRate);
+    await require('hydrooj/src/handler/user').apply({ ...ctx, oauth: { provide() {} } });
+    for (const name of ['record', 'problem', 'training', 'home', 'discussion']) await require('hydrooj/src/handler/' + name).apply(ctx);
     await require('hydrooj/src/handler/contest').apply({
         ...ctx, worker: { addHandler() {} }, plugin: plugin => app.plugin(plugin),
         inject: (deps, apply) => new Promise(resolve => app.inject(deps, services => {
@@ -71,11 +82,8 @@ async function request(path, { domainId = 'alpha', uid = 2, body, query = {}, pa
             try { return require('./render.cjs').render(h, template, data); }
             catch (e) { console.error(e.message); throw e; }
         },
-        checkPerm(...bits) { if (!user.hasPerm(...bits)) throw new hydro.PermissionError(...bits); },
-        checkPriv(...bits) { if (!user.hasPriv(...bits)) throw new hydro.PrivilegeError(...bits); },
-        async limitRate(op, seconds, max, key) {
-            await hydro.OpcountModel.inc(op, key || ip, seconds, max);
-        },
+        checkPerm: mixin.checkPerm, checkPriv: mixin.checkPriv,
+        limitRate: mixin.limitRate, paginate: mixin.paginate,
         url(name, args = {}) {
             const target = args.domainId || domainId;
             const prefix = target === 'system' ? '' : '/d/' + target;
