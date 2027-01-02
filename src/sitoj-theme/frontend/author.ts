@@ -1,4 +1,4 @@
-import { authorTarget, configYaml, nextCase } from '../lib/author-core';
+import { authorSession, type authorTarget, configYaml, nextCase } from '../lib/author-core';
 import { beginnerDiagnosis } from '../lib/workspace-core';
 import { pending, verdict } from '../lib/verdict';
 import { element, explain, link, request } from './dom';
@@ -72,12 +72,15 @@ export function author(data: Authoring) {
         return [content, '## 样例', '```input1\n' + field('sampleIn').value.trimEnd() + '\n```',
             '```output1\n' + field('sampleOut').value.trimEnd() + '\n```'].join('\n\n');
     };
-    let target = data.files ? authorTarget(data.files, location.origin) : undefined;
+    const session = authorSession(location.origin, data.files);
+    const configName = data.existing.find(f => /^config\.ya?ml$/i.test(f.name))?.name;
+    const configValue = () => configYaml(value('ms'), value('mb'), value('comparison'));
+    let savedConfig = configName && field('ms') ? configValue() : '';
     const existing = get('[data-existing]');
     const removals = new Set<string>();
     const edits = new Map<string, HTMLTextAreaElement>();
     const names = new Set(data.existing.map(f => f.name));
-    const showFiles = (files: Authoring['existing']) => {
+    const showFiles = (files: Authoring['existing'], local = new Map<string, string>()) => {
         existing.replaceChildren();
         edits.clear();
         removals.clear();
@@ -98,20 +101,28 @@ export function author(data: Authoring) {
                 row.querySelector('summary')!.textContent = name + (removals.has(name) ? ' · 待移除' : '');
             };
             row.append(remove);
-            if (data.read && size <= 65536) {
+            const editor = (text: string) => {
+                const area = element('textarea', '');
+                area.setAttribute('aria-label', name);
+                area.rows = 3;
+                area.value = text;
+                area.spellcheck = false;
+                area.oninput = () => edits.set(name, area);
+                return area;
+            };
+            if (local.has(name)) {
+                row.open = true;
+                row.append(editor(local.get(name)!));
+            } else if (data.read && size <= 65536) {
                 const edit = element('button', '编辑内容', 'sj-btn');
                 edit.type = 'button';
                 edit.onclick = async () => {
-                    const url = new URL(target!.files);
+                    const url = new URL(session.target.files);
                     url.searchParams.set('sjCase', name);
                     try {
                         const file = await request(url.href);
                         if (typeof file.text !== 'string') throw new Error('请使用同名文件替换。');
-                        const area = element('textarea', '');
-                        area.setAttribute('aria-label', name);
-                        area.rows = 4;
-                        area.value = file.text;
-                        area.oninput = () => edits.set(name, area);
+                        const area = editor(file.text);
                         edit.replaceWith(area);
                         area.focus();
                     } catch { showError('无法读取 ' + name + '，可使用同名文件替换。'); }
@@ -142,7 +153,7 @@ export function author(data: Authoring) {
         list.append(group);
     };
     button('[data-add-case]').onclick = () => addCase();
-    if (!target) addCase();
+    if (!session.target) addCase();
     if (seed) seed.onclick = () => {
         if ((value('statement') || value('title') || value('reference')
             || list && Array.from(list.querySelectorAll('textarea')).some(a => a.value))
@@ -188,12 +199,12 @@ export function author(data: Authoring) {
     const progress = (msg: string, record = '') => {
         result.hidden = false;
         result.replaceChildren(element('b', msg));
-        if (target) result.append(link('查看题目', new URL('./', target.files).href.replace(/\/$/, '')));
+        if (session.target) result.append(link('查看题目', new URL('./', session.target.files).href.replace(/\/$/, '')));
         if (record) result.append(link('提交详情', record));
         result.scrollIntoView({ block: 'nearest' });
     };
-    const remember = (files: string, docId?: number) => {
-        target = authorTarget(files, location.origin, docId);
+    const remember = (target: ReturnType<typeof authorTarget>) => {
+        get<HTMLAnchorElement>('[data-advanced]').href = target.edit + '?classic=1';
         form.action = target.edit;
         history.replaceState(null, '', target.edit);
         get('[data-mode]').textContent = '已保存 · 继续编辑当前题目';
@@ -225,8 +236,15 @@ export function author(data: Authoring) {
                 throw new Error('请单独选择一个 ZIP，或选择输入和输出文件。');
             }
             const deleted = Array.from(removals);
+            // Keep teacher-entered text open across failed verdicts. Auto-open
+            // only these files, never an entire archive or other private files.
+            const local = new Map<string, string>();
+            const addText = (text: string, name: string) => {
+                local.set(name, text);
+                files.push(new File([text], name));
+            };
             for (const [name, area] of edits) {
-                if (!removals.has(name)) files.push(new File([area.value], name));
+                if (!removals.has(name)) addText(area.value, name);
             }
             for (const group of list.querySelectorAll<HTMLElement>('[data-id]')) {
                 const [input, output] = Array.from(group.querySelectorAll('textarea'));
@@ -235,32 +253,24 @@ export function author(data: Authoring) {
                     (!input.value ? input : output).focus();
                     throw new Error('请补齐测试点 ' + group.dataset.id + ' 的输入和输出。');
                 }
-                files.push(new File([input.value.replace(/\n?$/, '\n')], group.dataset.id + '.in'),
-                    new File([output.value.replace(/\n?$/, '\n')], group.dataset.id + '.out'));
+                addText(input.value.replace(/\n?$/, '\n'), group.dataset.id + '.in');
+                addText(output.value.replace(/\n?$/, '\n'), group.dataset.id + '.out');
             }
             if (new Set(files.map(f => f.name)).size !== files.length || files.some(f => removals.has(f.name))) {
                 throw new Error('有同名文件，请只保留一种修改方式。');
             }
-            if (check && !files.length && !Array.from(names).some(n => !removals.has(n) && /\.in$/i.test(n))) {
+            if (check && field('ms') && !files.length && !Array.from(names).some(n => !removals.has(n) && /\.in$/i.test(n))) {
                 throw new Error('请添加测试点或上传数据包。');
             }
-            if (field('ms')) {
-                const yaml = configYaml(value('ms'), value('mb'), value('comparison'));
-                const name = Array.from(names).find(n => /^config\.ya?ml$/i.test(n)) || 'config.yaml';
-                files.push(new File([yaml], name));
-            }
+            const yaml = field('ms') ? configValue() : '';
+            if (yaml && yaml !== savedConfig) files.push(new File([yaml], configName || 'config.yaml'));
             if (deleted.length && !confirm('保存后将移除 ' + deleted.length + ' 个文件，继续吗？')) return;
             const entry = { name: 'zh.md', lang: 'zh', ...data.entry, content };
             const body = new URLSearchParams({ pid, title: value('title'), content: JSON.stringify([entry]),
                 tag: value('tag'), difficulty: value('difficulty'), hidden: field('hidden').checked ? 'on' : 'off' });
-            const saved = await post(target?.edit || form.action, body, '保存失败，请核对题目编号和题面。');
-            // Persist the transition before any request that can fail. Even a custom
-            // problem number can be edited until the immutable numeric ID is known.
-            if (!target) {
-                remember(saved.url);
-                const current = await request(target!.files);
-                remember(target!.files, current.pdoc.docId);
-            }
+            const target = await session.save(form.action,
+                url => post(url, body, '保存失败，请核对题目编号和题面。'),
+                async url => (await request(url)).pdoc?.docId, remember);
             for (const [i, file] of files.entries()) {
                 progress('题面已保存 · 正在上传 ' + file.name + '（' + (i + 1) + '/' + files.length + '）');
                 const upload = new FormData();
@@ -268,24 +278,28 @@ export function author(data: Authoring) {
                 upload.set('type', 'testdata');
                 upload.set('filename', file.name.replace(/\.zip$/i, '.zip'));
                 upload.set('file', file);
-                await post(target!.files, upload, file.name + ' 上传未完成，请检查文件大小和格式。ZIP 根目录只放输入和输出文件。');
+                await post(target.files, upload, file.name + ' 上传未完成，请检查文件大小和格式。ZIP 根目录只放输入和输出文件。');
             }
             if (deleted.length) {
                 const remove = new URLSearchParams({ operation: 'delete_files', type: 'testdata' });
                 deleted.forEach(name => remove.append('files', name));
-                await post(target!.files, remove, '移除未完成，请核对文件清单后重试。');
+                await post(target.files, remove, '移除未完成，请核对文件清单后重试。');
             }
-            const { pdoc } = await request(target!.files);
-            remember(target!.files, pdoc.docId);
+            const { pdoc } = await request(target.files);
+            savedConfig = yaml;
             if (revision === version) {
-                showFiles(pdoc.data || []);
+                for (const area of existing.querySelectorAll<HTMLTextAreaElement>('details[open] textarea')) {
+                    const name = area.getAttribute('aria-label')!;
+                    if (!files.some(f => f.name === name || /\.zip$/i.test(f.name))) local.set(name, area.value);
+                }
+                showFiles(pdoc.data || [], local);
                 field('files').value = '';
                 list.replaceChildren();
             }
             progress(revision === version ? '已保存题面与测试数据' : '已保存提交时的内容，后续修改请再次保存。');
             if (!check) return;
             if (!pdoc?.config?.count) throw new Error('未找到有效测试点，请核对文件名与评测配置后重试。');
-            const sent = await post(target!.submit, program, '提交未完成，请检查参考程序和语言。');
+            const sent = await post(target.submit, program, '提交未完成，请检查参考程序和语言。');
             if (!sent.url) throw new Error('请在提交记录中核对评测结果。');
             const record = new URL(sent.url, location.origin);
             if (record.origin !== location.origin) throw new Error('提交详情地址无效。');

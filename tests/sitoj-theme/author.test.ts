@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { authorTarget, comparisons, configYaml, nextCase, readLimits, splitSample } from '../../src/sitoj-theme/lib/author-core.ts';
+import { authorSession, authorTarget, comparisons, configYaml, nextCase, readLimits, splitSample } from '../../src/sitoj-theme/lib/author-core.ts';
 
 test('author limits round-trip with testlib checker names and Hydro units', () => {
     for (const mode of Object.keys(comparisons)) {
@@ -22,7 +22,7 @@ test('reject injected values and preserve advanced configurations', () => {
         assert.throws(() => configYaml(1, 256, checker));
     }
     for (const yaml of ['subtasks:\n  - score: 100', 'checker_type: testlib\nchecker: own.cpp',
-        'time: 1s\ntime: 2s', 'time: ~', 'memory: 8g', 'type: interactive']) assert.equal(readLimits(yaml), null);
+        'time: 1s\ntime: 2s', 'time: ~', 'memory: 8g', 'memory: 32b', 'type: interactive']) assert.equal(readLimits(yaml), null);
 });
 
 test('edit reuses a trailing sample and leaves more complex statements intact', () => {
@@ -41,9 +41,23 @@ test('retry changes from create to edit before the first upload and never disabl
     assert.equal(second.config, origin + '/d/x/p/93/config?classic=1');
     assert.throws(() => authorTarget('//bad.test/p/1/files', origin));
     const js = readFileSync('src/sitoj-theme/frontend/author.ts', 'utf8');
-    assert.ok(js.indexOf('remember(saved.url)') < js.indexOf('await post(target!.files, upload'));
-    assert.match(js, /post\(target\?\.edit \|\| form.action/);
+    assert.ok(js.indexOf('await session.save(') < js.indexOf('await post(target.files, upload'));
     assert.match(js, /finally \{[\s\S]*?busy = false;[\s\S]*?b.disabled = false/);
     assert.doesNotMatch(js, /field\([^)]*\)\.disabled|setAttribute\('disabled'|innerHTML/);
     assert.match(js, /hidden: field\('hidden'\).checked \? 'on' : 'off'/);
+});
+
+test('failed lookup and repeated validation reuse the first creation, even after renumbering', async () => {
+    const session = authorSession('https://localhost');
+    const posts: string[] = [];
+    const save = (id: number) => session.save('/problem/create', async url => {
+        posts.push(url);
+        return { url: '/d/x/p/P100/files' };
+    }, async () => id, () => {});
+    await assert.rejects(save(0));
+    assert.equal(session.target?.edit, 'https://localhost/d/x/p/P100/edit');
+    await save(22);
+    await save(22);
+    assert.deepEqual(posts, ['/problem/create', 'https://localhost/d/x/p/22/edit', 'https://localhost/d/x/p/22/edit']);
+    assert.equal(session.target?.files, 'https://localhost/d/x/p/22/files');
 });

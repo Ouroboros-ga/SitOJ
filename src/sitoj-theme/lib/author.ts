@@ -10,6 +10,7 @@ export class StatementPreviewHandler extends Handler {
         if (!this.user.hasPerm(PERM.PERM_EDIT_PROBLEM) && !this.user.hasPerm(PERM.PERM_EDIT_PROBLEM_SELF)) {
             this.checkPerm(PERM.PERM_CREATE_PROBLEM);
         }
+        await this.limitRate('sitoj_statement_preview', 60, 60, String(this.user._id));
         const { statement } = this.request.body;
         if (typeof statement !== 'string' || !statement.trim() || statement.length > 1024 * 1024) {
             throw new ValidationError('content');
@@ -83,7 +84,9 @@ export async function authoringPage(h: Handler) {
     const entry = statements[0];
     const sample = splitSample(entry?.content || '');
     const raw = p && await ProblemModel.get(h.domain._id, p.docId, ['config'], true);
-    const limits = p && !raw ? null : readLimits(String(raw?.config ?? ''));
+    const configs = (p?.data || []).filter(f => /^config\.(ini|ya?ml)$/i.test(f.name));
+    const custom = (p && !raw) || configs.length > 1 || configs.some(f => !/^config\.ya?ml$/.test(f.name));
+    const limits = custom ? null : readLimits(String(raw?.config ?? ''));
     const allowed = p?.config?.langs || h.domain.langs?.split(',').map(v => v.trim()).filter(Boolean);
     const labels = SettingModel.langs;
     const langs = Object.keys(labels).filter(id => !id.startsWith('_') && !labels[id].isBinary && !labels[id].disabled

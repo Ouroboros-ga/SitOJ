@@ -29,7 +29,7 @@ export function readLimits(yaml: string) {
     }
     if ((values.get('type') || 'default') !== 'default') return null;
     const time = /^(\d+(?:\.\d+)?)(ms|s)?$/i.exec(values.get('time') || '1000');
-    const memory = /^(\d+(?:\.\d+)?)(m|g)?b?$/i.exec(values.get('memory') || '256');
+    const memory = /^(\d+(?:\.\d+)?)(?:(m|g)b?)?$/i.exec(values.get('memory') || '256');
     const checker = values.get('checker_type') || 'default';
     const mode = checker === 'testlib' ? values.get('checker') : checker;
     if (!time || !memory || !mode || (checker === 'testlib'
@@ -44,9 +44,16 @@ export function readLimits(yaml: string) {
 
 export function splitSample(content: string) {
     // Leave multi-sample statements and sample explanations in their original positions.
-    const pair = /(?:^|\n+)(?:#{1,6} +样例[ \t]*\n+)?```input(\d*)[ \t]*\n([\s\S]*?)\n```\s+```output\1[ \t]*\n([\s\S]*?)\n```\s*$/.exec(content.replace(/\r\n/g, '\n'));
+    const normalized = content.replace(/\r\n/g, '\n');
+    const start = normalized.lastIndexOf('```input');
+    if (start < 0 || (start && normalized[start - 1] !== '\n') || normalized.indexOf('```input') !== start) {
+        return { content, input: '', output: '' };
+    }
+    const pair = /^```input(\d*)[ \t]*\n([\s\S]*?)\n```\s+```output\1[ \t]*\n([\s\S]*?)\n```\s*$/.exec(normalized.slice(start));
     if (!pair || pair[2].includes('```') || pair[3].includes('```')) return { content, input: '', output: '' };
-    return { content: content.replace(/\r\n/g, '\n').slice(0, pair.index), input: pair[2], output: pair[3] };
+    const body = normalized.slice(0, start).trimEnd().replace(/(?:^|\n)#{1,6} +样例$/, '').trimEnd();
+    if (!body) return { content, input: '', output: '' };
+    return { content: body, input: pair[2], output: pair[3] };
 }
 
 export function authorTarget(files: string, origin: string, docId?: number) {
@@ -55,6 +62,34 @@ export function authorTarget(files: string, origin: string, docId?: number) {
     if (docId && Number.isSafeInteger(docId)) target.pathname = target.pathname.replace(/[^/]+\/files$/, docId + '/files');
     const route = (name: string) => new URL(name, target).href;
     return { files: target.href, edit: route('edit'), submit: route('submit'), config: route('config?classic=1') };
+}
+
+// A create redirect can contain a mutable custom number. Keep it immediately,
+// then resolve the stable ID before allowing another edit (including renumbering).
+export function authorSession(origin: string, files = '') {
+    let target = files ? authorTarget(files, origin) : undefined;
+    let resolved = !!files;
+    return {
+        get target() { return target; },
+        async save(create: string, post: (url: string) => Promise<{ url: string }>,
+            resolveId: (url: string) => Promise<number>, changed: (route: ReturnType<typeof authorTarget>) => void) {
+            const created = !target;
+            if (!target) {
+                const saved = await post(create);
+                target = authorTarget(saved.url, origin);
+                changed(target);
+            }
+            if (!resolved) {
+                const id = await resolveId(target.files);
+                if (!Number.isSafeInteger(id) || id <= 0) throw new Error('未能读取已保存的题目编号，请重试。');
+                target = authorTarget(target.files, origin, id);
+                resolved = true;
+                changed(target);
+            }
+            if (!created) await post(target.edit);
+            return target;
+        },
+    };
 }
 
 export function nextCase(names: Iterable<string>) {
