@@ -989,8 +989,9 @@ class TrainingBridgeHandler extends Handler {
             }
 
             const canEditTargetProblem = Boolean(targetUser.hasPerm(PERM.PERM_EDIT_PROBLEM));
-            const targetPids: number[] = [];
-            const autoUnhideCandidates: number[] = [];
+            const targetIds = new Set<number>();
+            const autoUnhideCandidates = new Set<number>();
+            const resolvedByOrigin = new Map<string, { docId: number; displayPid: string; hidden: boolean }>();
             const mappings: Array<{
                 sourceDisplayPid: string;
                 title: string;
@@ -1000,53 +1001,50 @@ class TrainingBridgeHandler extends Handler {
             }> = [];
 
             for (const act of actions) {
-                if (act.action === 'reuse_same_domain') {
-                    if (act.shouldHide && canEditTargetProblem) {
-                        await ProblemModel.edit(data.targetDomainId, act.targetDocId, { hidden: true });
-                        autoUnhideCandidates.push(act.targetDocId);
+                const originKey = act.action === 'reuse_same_domain'
+                    ? `${domainId.toLowerCase()}::${act.targetDocId}`
+                    : `${act.originDomainId.toLowerCase()}::${act.originDocId}`;
+                let target = resolvedByOrigin.get(originKey);
+                let statusLabel = '复用已有引用';
+                if (!target) {
+                    if (act.action !== 'copy_from_origin') {
+                        const hide = act.shouldHide && canEditTargetProblem;
+                        if (hide && !targetIds.has(act.targetDocId)) {
+                            await ProblemModel.edit(data.targetDomainId, act.targetDocId, { hidden: true });
+                            autoUnhideCandidates.add(act.targetDocId);
+                        }
+                        target = { docId: act.targetDocId, displayPid: act.targetDisplayPid, hidden: act.alreadyHidden || hide };
+                        if (act.action === 'reuse_same_domain') statusLabel = '直接复用';
+                    } else {
+                        const createHidden = act.hidden && (!data.autoHide || canEditTargetProblem);
+                        const newDocId = await ProblemModel.copy(
+                            act.originDomainId,
+                            act.originDocId,
+                            data.targetDomainId,
+                            undefined,
+                            createHidden,
+                        );
+                        const newDoc = await ProblemModel.get(data.targetDomainId, newDocId);
+                        if (createHidden && canEditTargetProblem) autoUnhideCandidates.add(newDocId);
+                        target = {
+                            docId: newDocId,
+                            displayPid: newDoc?.pid || String(newDocId),
+                            hidden: Boolean(newDoc?.hidden ?? createHidden),
+                        };
+                        statusLabel = '新引入题目';
                     }
-                    targetPids.push(act.targetDocId);
-                    mappings.push({
-                        sourceDisplayPid: act.sourceDisplayPid,
-                        title: act.title,
-                        targetDisplayPid: act.targetDisplayPid,
-                        statusLabel: '直接复用',
-                        hidden: act.alreadyHidden || (act.shouldHide && canEditTargetProblem),
-                    });
-                } else if (act.action === 'reuse_existing_copy') {
-                    if (act.shouldHide && canEditTargetProblem) {
-                        await ProblemModel.edit(data.targetDomainId, act.targetDocId, { hidden: true });
-                        autoUnhideCandidates.push(act.targetDocId);
-                    }
-                    targetPids.push(act.targetDocId);
-                    mappings.push({
-                        sourceDisplayPid: act.sourceDisplayPid,
-                        title: act.title,
-                        targetDisplayPid: act.targetDisplayPid,
-                        statusLabel: '复用已有引用',
-                        hidden: act.alreadyHidden || (act.shouldHide && canEditTargetProblem),
-                    });
-                } else {
-                    const createHidden = act.hidden && (!data.autoHide || canEditTargetProblem);
-                    const newDocId = await ProblemModel.copy(
-                        act.originDomainId,
-                        act.originDocId,
-                        data.targetDomainId,
-                        undefined,
-                        createHidden,
-                    );
-                    const newDoc = await ProblemModel.get(data.targetDomainId, newDocId);
-                    targetPids.push(newDocId);
-                    if (createHidden && canEditTargetProblem) autoUnhideCandidates.push(newDocId);
-                    mappings.push({
-                        sourceDisplayPid: act.sourceDisplayPid,
-                        title: act.title,
-                        targetDisplayPid: newDoc?.pid || String(newDocId),
-                        statusLabel: '新引入题目',
-                        hidden: Boolean(newDoc?.hidden ?? createHidden),
-                    });
+                    resolvedByOrigin.set(originKey, target);
                 }
+                targetIds.add(target.docId);
+                mappings.push({
+                    sourceDisplayPid: act.sourceDisplayPid,
+                    title: act.title,
+                    targetDisplayPid: target.displayPid,
+                    statusLabel,
+                    hidden: target.hidden,
+                });
             }
+            const targetPids = Array.from(targetIds);
 
             const tz = this.user.timeZone || 'Asia/Shanghai';
             const beginAt = moment.tz(`${data.beginAtDate} ${data.beginAtTime}`, 'YYYY-MM-DD HH:mm', tz);
@@ -1067,7 +1065,7 @@ class TrainingBridgeHandler extends Handler {
                     : dueAt;
                 const penaltyRules = data.extensionDays > 0 ? { 0: data.penaltyFraction } : {};
                 const autoUnhidePids = data.autoHide && canEditTargetProblem
-                    ? Array.from(new Set(autoUnhideCandidates))
+                    ? Array.from(autoUnhideCandidates)
                     : [];
                 newTid = await ContestModel.add(
                     data.targetDomainId,
