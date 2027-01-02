@@ -1,4 +1,5 @@
-const filters = new Map<string, { text: string; group: string }>();
+export type BoardFilter = { text: string; group: string };
+const filters = new Map<string, BoardFilter>();
 const stars = new Set<string>();
 
 export function initScoreboard() {
