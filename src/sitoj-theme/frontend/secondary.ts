@@ -40,7 +40,7 @@ export function initScoreboard() {
     query.oninput = filter;
     group.onchange = filter;
     for (const star of root.querySelectorAll<HTMLButtonElement>('[data-board-star]')) {
-        const id = 'sj-star/' + key + '/' + star.dataset.uid;
+        const id = 'sj-star/' + key + '/' + star.dataset.rowKey;
         try { if (localStorage.getItem(id) === '1') stars.add(id); } catch { /* session only */ }
         const paint = () => {
             star.setAttribute('aria-pressed', String(stars.has(id)));

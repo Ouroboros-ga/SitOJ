@@ -1,6 +1,6 @@
-import { ContestModel, ContestScoreboardHiddenError, type Context, type Handler, ObjectId, PERM, Types, UserModel, ValidationError } from 'hydrooj';
+import { ContestModel, ContestScoreboardHiddenError, type Context, type Handler, ObjectId, PERM, SystemModel, Types, UserModel, ValidationError } from 'hydrooj';
 import {
-    boardCsv, boardPolicy, boardRows, boardVersion, clarificationAccess, containsLateRecord, currentProjection, detachBoard,
+    boardCsv, boardIdentity, boardPolicy, boardRows, boardVersion, clarificationAccess, containsLateRecord, currentProjection, detachBoard,
     exportCells, hasFrozenProjection, projectBoard, scoreText, secondaryTemplate, validJuryReply, weightedScore,
 } from './secondary-core';
 import { verdict } from './verdict';
@@ -76,21 +76,30 @@ function installBoardProtection(ctx: Context) {
                     if (!currentProjection(status, expected)) { fresh = false; break; }
                 }
             }
-            const d = projectBoard(raw.body, { ...policy, uid: h.user._id }, assigned, fresh);
+            const mask = boardIdentity(h.domain._id, t.docId, SystemModel.get('session.keys')?.[0]);
+            const team = (h as Handler & { team?: number }).team;
+            const d = projectBoard(raw.body, { ...policy, uid: h.user._id, team }, assigned, fresh, mask);
+            d.boardKey = mask(h.user._id);
+            d.boardRealtime = policy.realtime;
             d.boardLocked = policy.locked;
             if (policy.projectDownload) {
                 if (d.withheld) throw new Error();
-                const rows = exportCells(d.rows);
+                const rows = exportCells(d.rows, policy.privateInfo ? { udict: d.udict, groups: d.groups } : undefined);
                 const file = policy.view === 'csv' ? boardCsv(rows)
                     : await h.renderHTML('contest_scoreboard_download_html.html', { rows, tdoc: t });
                 h.binary(file, t.title + '.' + policy.view);
                 return;
             }
-            if (policy.locked || !policy.privateInfo) {
+            if (policy.restricted) {
                 d.availableViews = Object.fromEntries(Object.entries(d.availableViews || {})
                     .filter(([id]) => ['default', 'csv', 'html'].includes(id)));
             }
             const modern = h.request.query.classic !== '1' && !h.session.legacy;
+            if (!modern && !policy.privateInfo) {
+                // Native user cells always render a profile link, even for an alias.
+                d.rows = d.rows.map((row, i) => i ? row.map(cell => cell.type === 'user'
+                    ? { type: 'string', value: cell.value } : cell) : row);
+            }
             if (modern && h.args.pjax) scoreboard(h, d);
             Object.assign(h.response, { ...raw, body: d, pjax: modern ? 'partials/sj_scoreboard.html' : raw.pjax });
         } catch {
@@ -107,11 +116,14 @@ function scoreboard(h: Handler, d = h.response.body) {
     const exports = Object.entries(availableViews || {}).filter(([id]) => id !== 'default'
         && (!locked || (!withheld && ['csv', 'html'].includes(id)))).map(([id, name]) => ({
         label: ['csv', 'html', 'ghost'].includes(id) ? id.toUpperCase() : h.translate(String(name)),
-        href: h.url(hw ? 'homework_scoreboard_view' : 'contest_scoreboard_view', { tid: tdoc.docId, view: id }),
+        href: h.url(hw ? 'homework_scoreboard_view' : 'contest_scoreboard_view', {
+            tid: tdoc.docId, view: id,
+            ...(d.boardRealtime && ['csv', 'html'].includes(id) ? { query: { realtime: 1 } } : {}),
+        }),
     }));
     d.board = {
         locked, withheld, exports, privateInfo, frozen: ContestModel.isLocked(tdoc),
-        key: [h.domain._id, tdoc.docId, h.user._id].join('/'),
+        key: d.boardKey,
         unlock: ContestModel.isLocked(tdoc) && ContestModel.isDone(tdoc) && h.user.own(tdoc),
         headers: withheld ? [] : (rows[0] || []).map(c => ({
             type: c.type, title: scoreText(c.value), pid: c.type === 'problem' ? c.raw : undefined,

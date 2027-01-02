@@ -366,15 +366,16 @@ class GradeExportHandler extends Handler {
             }
 
             const gradeUsers: GradeUser[] = allUids
-                .map((uid): GradeUser | null => {
+                .map((uid, index): GradeUser | null => {
                     const u = udict[uid];
                     if (!u) return null;
                     const identified = uid === this.user._id || this.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO);
+                    const alias = '成员 ' + (index + 1);
                     return {
                         uid,
-                        uname: identified ? u.uname : '成员 ' + uid,
+                        uname: identified ? u.uname : alias,
                         studentId: identified ? u.studentId || '' : '',
-                        displayName: identified ? u.displayName || u.uname : '成员 ' + uid,
+                        displayName: identified ? u.displayName || u.uname : alias,
                         groups: userGroupsMap.get(uid) ?? [],
                     };
                 })
@@ -413,6 +414,7 @@ class GradeExportHandler extends Handler {
                     cells: columns.map((c, j) => ({
                         score: row[j + 4], completed: c.entries.get(result.userIds[i])?.completed || 0,
                         total: c.total, href: typeof row[j + 4] === 'number' && this.user.hasPerm(PERM.PERM_VIEW_RECORD)
+                            && (result.userIds[i] === this.user._id || this.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO))
                             ? this.url('record_main', { query: { uidOrName: result.userIds[i], tid: c.id } }) : '',
                     })),
                 }));

@@ -75,7 +75,7 @@ test('records, teams and unranked rows keep the original permission boundaries',
     const team = { 9: { ...users[9], teamMembers: [10] }, 10: { uname: 'other' } };
     const [mine] = boardRows(rows, team, groups, { ...access, team: 9 });
     assert.equal(mine.mine, true);
-    assert.equal(mine.members, '成员 10');
+    assert.match(mine.members, /^成员 [A-F0-9]{10}$/);
     assert.equal(mine.cells[2].records[0].rid, 'a');
 });
 
@@ -136,10 +136,17 @@ test('raw usernames are private across all score projections, alias search and e
         udict: { 9: { uname: student, displayName: student } } };
     const d = projectBoard(data, access);
     assert.ok(!JSON.stringify(d).includes(student));
-    assert.equal(boardRows(d.rows, d.udict, groups, access)[0].name, '成员 9');
+    const publicRow = boardRows(d.rows, d.udict, d.groups, access)[0];
+    assert.match(publicRow.name, /^成员 [A-F0-9]{10}$/);
+    assert.equal(publicRow.uid, undefined);
+    assert.equal(publicRow.key, d.rows[1][1].raw);
+    assert.equal(publicRow.key, d.groups[0].uids[0]);
+    assert.deepEqual(publicRow.groupIds, [0]);
+    assert.equal(projectBoard(data, access).rows[1][1].raw, publicRow.key);
+    assert.notEqual(projectBoard({ ...data, tdoc: { docId: 'another' } }, access).rows[1][1].raw, publicRow.key);
     assert.ok(!boardCsv(exportCells(d.rows)).includes(student));
-    assert.match(boardCsv(exportCells(d.rows)), /成员 9/);
-    assert.equal(projectBoard(data, { ...access, uid: 9 }).udict[9].uname, student);
+    assert.ok(boardCsv(exportCells(d.rows)).includes(publicRow.name));
+    assert.equal(projectBoard(data, { ...access, uid: 9 }).udict[publicRow.key].uname, student);
     assert.equal(projectBoard(data, { ...access, privateInfo: true }).udict[9].uname, student);
 });
 test('homework distinguishes submitted zero, no attempt and no assignment', () => {
@@ -162,4 +169,16 @@ test('automatic refresh uses the protected fragment and restores filtering and s
     assert.match(read('templates/partials/sj_scoreboard.html'), /data-fragment-id="scoreboard"/);
     assert.match(read('lib/secondary.ts'), /pjax: modern \? 'partials\/sj_scoreboard.html'/);
     assert.match(read('frontend/secondary.ts'), /MutationObserver\(initScoreboard\)[\s\S]*filters.get\(key\)[\s\S]*star.onclick/);
+});
+test('no public UID attributes or profile navigation and separate correction columns', () => {
+    const template = read('templates/partials/sj_scoreboard.html');
+    assert.doesNotMatch(template, /data-uid=/);
+    assert.match(template, /data-row-key="{{ row.key }}"/);
+    assert.match(template, /if board.privateInfo %}<a href="{{ url\('user_detail'/);
+    const values = exportCells([
+        [{ type: 'problem', value: 'A' }, { type: 'problem', value: 'B' }],
+        [{ type: 'records', value: '', raw: [{ value: '40' }, { value: '100' }] }, { type: 'record', value: '0' }],
+        [{ type: 'record', value: '77' }, { type: 'record', value: '25' }],
+    ] as any).map(row => row.map(c => c.value));
+    assert.deepEqual(values, [['A · 正式成绩', 'A · 赛后补题', 'B'], ['40', '100', '0'], ['77', '', '25']]);
 });

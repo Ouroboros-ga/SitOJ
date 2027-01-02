@@ -30,8 +30,8 @@
           <tr data-search="{{ row.search }}" data-groups="{{ row.groupIds|join(' ') }}" data-ranked="{{ 1 if row.ranked else 0 }}" {% if row.mine %}class="sj-mine"{% endif %}>
           {% for cell in row.cells %}
             <td data-kind="{{ cell.kind }}">{% if cell.kind == 'user' %}
-              <button type="button" class="sj-star" data-board-star data-uid="{{ row.uid }}" aria-label="关注 {{ row.name }}">☆</button>
-              <a href="{{ url('user_detail',uid=row.uid) }}">{{ row.name }}</a>
+              <button type="button" class="sj-star" data-board-star data-row-key="{{ row.key }}" aria-label="关注 {{ row.name }}">☆</button>
+              {% if board.privateInfo %}<a href="{{ url('user_detail',uid=row.uid) }}">{{ row.name }}</a>{% else %}<span>{{ row.name }}</span>{% endif %}
               {% if row.members %}<small>{{ row.members }}</small>{% endif %}
             {% elif cell.kind == 'rank' %}{{ cell.value if row.ranked else '—' }}
             {% elif cell.records.length %}{% for part in cell.records %}{% if loop.index0 %} / {% endif %}

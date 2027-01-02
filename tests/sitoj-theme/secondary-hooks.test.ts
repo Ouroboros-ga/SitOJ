@@ -6,7 +6,7 @@ import test from 'node:test';
 const stub = `
     export const ContestScoreboardHiddenError = Error, ValidationError = Error;
     export const DomainModel = {}, Handler = class {}, moment = () => ({ tz: () => ({ format: () => 'date' }) });
-    export const PRIV = {}, ProblemModel = {}, STATUS = {}, SystemModel = {}, TrainingModel = {};
+    export const PRIV = {}, ProblemModel = {}, STATUS = {}, SystemModel = { get: () => ['sample-key'] }, TrainingModel = {};
     export const UserModel = {}, PERM = { PERM_VIEW_USER_PRIVATE_INFO: 'private' }, ObjectId = class {};
     export const Types = { Boolean: [value => !!value] };
     export const ContestModel = {
@@ -66,7 +66,7 @@ test('all native and modern response channels run the same guard before renderin
                         assert.deepEqual(h.response.body.rows, [[]]);
                         assert.deepEqual(h.response.body.pdict, {});
                         if (channel === 'pjax') assert.equal(h.response.body.board.withheld, true);
-                    } else assert.match(JSON.stringify(h.response.body), /成员 3/);
+                    } else assert.match(JSON.stringify(h.response.body), /成员 [A-F0-9]{10}/);
                 }
                 assert.doesNotMatch(JSON.stringify(h.response), /20260012345/);
             }
@@ -122,8 +122,48 @@ test('multi-activity grade preview and CSV recheck locks and mask roster usernam
             assert.doesNotMatch(serialized, /2026111111/);
             if (locked) {
                 assert.match(serialized, /解榜/);
-                assert.doesNotMatch(serialized, /成员 3/);
-            } else assert.match(serialized, /成员 3/);
+                assert.doesNotMatch(serialized, /成员 1/);
+            } else assert.match(serialized, /成员 1/);
         }
     }
+});
+test('teacher homework downloads retain roster columns and differentiate assignment and zero', async () => {
+    UserModel.listGroup = async () => [{ name: '一班', uids: [3, 4] }];
+    for (const view of ['csv', 'html']) {
+        const h = request('modern', view, false);
+        Object.assign(h.tdoc, { rule: 'homework', assign: ['一班'] });
+        h.user.hasPerm = () => true;
+        await before(h);
+        assert.equal(h.args.view, 'default');
+        nativeResponse(h);
+        Object.assign(h.response.body, {
+            groups: await UserModel.listGroup(),
+            udict: { 3: { uname: 'teacher-visible', studentId: '202601', displayName: '小陈' }, 4: { uname: 'b' }, 5: { uname: 'c' } },
+            rows: [[{ type: 'user', value: '成员' }, { type: 'total_score', value: '得分' }, { type: 'problem', value: 'A' }],
+                ...[3, 4, 5].map(raw => [{ type: 'user', raw }, { type: 'string', value: '0' },
+                    { type: 'record', raw: raw === 3 ? 'rid' : undefined, value: '0' }])],
+        });
+        await after(h);
+        const output = h.response.body;
+        for (const value of ['姓名', '学号', '分组', '小陈', '202601', '一班', '未分配', '未提交', '"0"']) assert.ok(output.includes(value), value);
+    }
+});
+test('realtime manager links carry the checked flag and frozen boards exclude Ghost', async () => {
+    ContestModel.canViewHiddenScoreboard = () => true;
+    try {
+        const h = request('pjax', 'default', true);
+        h.args.realtime = '1';
+        h.url = (_, args) => args;
+        h.user.hasPerm = () => true;
+        await before(h);
+        nativeResponse(h);
+        h.response.body.availableViews = { csv: 'csv', html: 'html', ghost: 'ghost' };
+        await after(h);
+        assert.deepEqual(h.response.body.board.exports.map(e => e.href.query), [{ realtime: 1 }, { realtime: 1 }]);
+        assert.ok(!h.response.body.availableViews.ghost);
+        await assert.rejects(before(request('modern', 'ghost', true)));
+    } finally { ContestModel.canViewHiddenScoreboard = () => false; }
+    const denied = request('modern', 'csv', true);
+    denied.args.realtime = '1';
+    await assert.rejects(before(denied));
 });

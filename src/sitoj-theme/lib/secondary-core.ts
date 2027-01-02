@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import type { ScoreboardRow } from 'hydrooj';
 
 export function secondaryTemplate(page: string, category?: string) {
@@ -28,7 +29,14 @@ export function scoreText(value: unknown) {
         .replace(/<span style="color:orange">\+(\d+)<\/span>/g, ' 待公布 $1').trim();
 }
 
-type Participant = { uname?: string; displayName?: string; studentId?: string; teamMembers?: number[] };
+// Domain-separated keyed identifiers stay stable across refreshes and ranking changes.
+const ephemeralKey = randomBytes(32);
+export function boardIdentity(domain: string, contest: unknown, secret?: string) {
+    const key = createHmac('sha256', secret || ephemeralKey)
+        .update(JSON.stringify(['sitoj-scoreboard', domain, String(contest)])).digest();
+    return (id: number) => 'm' + createHmac('sha256', key).update(String(id)).digest('hex').slice(0, 24);
+}
+type Participant = { mine?: boolean; uname?: string; displayName?: string; studentId?: string; teamMembers?: number[] };
 export type Access = { uid: number; team?: number; all: boolean; privateInfo: boolean; locked: boolean };
 export function boardRows(rows: ScoreboardRow[], users: Record<number, Participant>,
     groups: { name: string; uids: number[] }[], access: Access) {
@@ -42,20 +50,21 @@ export function boardRows(rows: ScoreboardRow[], users: Record<number, Participa
     return rows.slice(1).map(row => {
         const uid = row.find(c => c.type === 'user')?.raw;
         const info = users[uid] || {};
-        const mine = uid === access.uid || (access.team !== undefined && uid === access.team);
+        const mine = !!info.mine || uid === access.uid || (access.team !== undefined && uid === access.team);
         const ids = [uid, ...(info.teamMembers || [])];
         const groupIds = Array.from(new Set(ids.flatMap(id => membership.get(id) || [])));
         const identity = (id: number) => {
-            if (!access.privateInfo && id !== access.uid) return publicAlias(id);
             const u = users[id] || {};
+            if (!access.privateInfo && id !== access.uid && !u.mine) return publicAlias(id);
             return Array.from(new Set([u.uname, ...(access.privateInfo ? [u.displayName, u.studentId] : [])].filter(Boolean))).join(' · ');
         };
         const record = (c: { value: unknown; score?: number; raw?: unknown }) => ({
             value: scoreText(c.value), accepted: c.score === 100,
-            rid: !access.locked && (access.all || mine) && c.raw ? String(c.raw) : '',
+            rid: !access.locked && ((access.all && access.privateInfo) || mine) && c.raw ? String(c.raw) : '',
         });
         return {
-            uid, mine, groupIds, ranked: String(row[0]?.value) !== '0',
+            key: typeof uid === 'string' ? uid : fallbackId(uid),
+            uid: access.privateInfo ? uid : undefined, mine, groupIds, ranked: String(row[0]?.value) !== '0',
             name: info.teamMembers && access.privateInfo ? info.displayName || info.uname : identity(uid),
             members: (info.teamMembers || []).map(identity).join('、'),
             search: [...ids.map(identity), ...groupIds.map(i => groups[i].name)].join(' '),
@@ -102,16 +111,20 @@ export function weightedScore(rule: string, weight: number, aggregate: { score?:
     return ((score ?? visible.score) * (weight || 100)) / 100;
 }
 
-export function publicAlias(uid: number) { return '成员 ' + uid; }
+const fallbackId = boardIdentity('', '');
+function publicAlias(uid: number | string) {
+    const token = typeof uid === 'string' ? uid : fallbackId(uid);
+    return '成员 ' + token.slice(1, 11).toUpperCase();
+}
 
 export function boardPolicy(view: unknown, realtime: boolean, hidden: boolean, privateInfo: boolean, frozen: boolean) {
     if (typeof view !== 'string' || !view || (realtime && !hidden)) throw new Error('榜单暂不可用');
     const locked = frozen && !realtime;
     const restricted = !privateInfo || frozen;
     if (restricted && !['default', 'csv', 'html'].includes(view)) throw new Error('该格式暂不可导出');
-    // Native exporters discard record IDs before after-hooks can validate them.
-    // Route restricted downloads through the normal scoreboard projection.
-    return { locked, privateInfo, view, projectDownload: restricted && view !== 'default' };
+    // Native export rows omit record IDs and lose the distinction between
+    // unsubmitted work and earned zero, even for a teacher.
+    return { locked, privateInfo, view, realtime, restricted, projectDownload: view === 'csv' || view === 'html' };
 }
 
 export function boardVersion(t: { rule: string; docId: unknown; lockAt?: Date; unlocked?: boolean }) {
@@ -138,7 +151,8 @@ export function currentProjection(stored: any, expected: any) {
             && fields.every(key => String(display[pid][key]) === String(cell[key])));
 }
 
-export function projectBoard(d: any, access: Pick<Access, 'uid' | 'locked' | 'privateInfo'>, assigned?: Set<number>, fresh = true) {
+export function projectBoard(d: any, access: Pick<Access, 'uid' | 'team' | 'locked' | 'privateInfo'>,
+    assigned?: Set<number>, fresh = true, mask = boardIdentity(d.tdoc?.domainId, d.tdoc?.docId)) {
     const { rows, udict, tdoc } = d;
     if (!Array.isArray(rows) || !Array.isArray(rows[0]) || !udict || !d.pdict) throw new Error('榜单数据不完整');
     if (access.locked && (!fresh || !hasFrozenProjection(tdoc.rule) || !Number.isFinite(tdoc.lockAt?.getTime())
@@ -146,21 +160,29 @@ export function projectBoard(d: any, access: Pick<Access, 'uid' | 'locked' | 'pr
         return { ...d, rows: [[]], udict: {}, pdict: {}, groups: [], availableViews: {}, withheld: true };
     }
     const people: Record<string, any> = {};
+    const rowKey = (id: number) => access.privateInfo ? id : mask(id);
     for (const [key, u] of Object.entries(udict) as [string, any][]) {
         const id = Number(key);
-        const alias = publicAlias(id);
-        people[key] = access.privateInfo ? u : {
-            _id: id, uname: id === access.uid ? u.uname : alias, displayName: id === access.uid ? u.uname : alias,
-            teamMembers: u.teamMembers,
+        const token = rowKey(id);
+        people[token] = access.privateInfo ? u : {
+            uname: id === access.uid ? u.uname : publicAlias(token),
+            mine: id === access.uid || id === access.team,
+            teamMembers: u.teamMembers?.map(rowKey),
         };
     }
+    const groups = access.privateInfo ? d.groups : (d.groups || [])
+        .filter(g => !/^\d+$/.test(g.name))
+        .map(g => ({ name: g.name, uids: g.uids.filter(id => Object.hasOwn(udict, id)).map(rowKey) }));
     const projected = rows.map((row: ScoreboardRow, i: number) => {
         if (!i) return row;
         const uid = row.find(c => c.type === 'user')?.raw;
         const submitted = row.some(c => c.type === 'record' && c.raw);
         const missing = !submitted && assigned && !assigned.has(uid) ? '未分配' : '未提交';
         return row.map((c, j) => {
-            if (c.type === 'user') return { type: 'user', raw: uid, value: people[uid]?.uname || publicAlias(uid) };
+            if (c.type === 'user') {
+                const token = rowKey(uid);
+                return { type: 'user', raw: token, value: people[token]?.uname || publicAlias(token) };
+            }
             if (tdoc.rule === 'homework' && ((!submitted && rows[0][j]?.type === 'total_score')
                 || (c.type === 'record' && !c.raw))) return { type: c.type, value: missing };
             if (access.locked && (c.type === 'record' || c.type === 'records')) {
@@ -169,14 +191,37 @@ export function projectBoard(d: any, access: Pick<Access, 'uid' | 'locked' | 'pr
             return c;
         });
     });
-    return { ...d, rows: projected, udict: people, withheld: false };
+    return { ...d, rows: projected, udict: people, groups, withheld: false };
 }
 
-export function exportCells(rows: ScoreboardRow[]) {
-    return rows.map(row => row.map(c => ({
-        type: 'string',
-        value: c.type === 'records' ? c.raw.map(r => scoreText(r.value)).join(' / ') : scoreText(c.value),
-    })));
+export function exportCells(rows: ScoreboardRow[], teacher?: {
+    udict: Record<number, Participant & { school?: string; mail?: string }>;
+    groups?: { name: string; uids: number[] }[];
+}) {
+    // Expand only columns containing a paired result. Every row has the same
+    // width, including participants who never attempted a correction.
+    const paired = new Set<number>();
+    for (const row of rows.slice(1)) row.forEach((cell, j) => {
+        if (cell.type === 'records') paired.add(j);
+    });
+    return rows.map((row, i) => row.flatMap((cell, j) => {
+        let values = [scoreText(cell.value)];
+        if (cell.type === 'user' && teacher) {
+            if (!i) values.push('邮箱', '学校', '姓名', '学号', '分组');
+            else {
+                const person = teacher.udict[cell.raw] || {};
+                const ids = [cell.raw, ...(person.teamMembers || [])];
+                const groups = (teacher.groups || []).filter(g => !/^\d+$/.test(g.name)
+                    && ids.some(id => g.uids.includes(id))).map(g => g.name);
+                values.push(person.mail || '', person.school || '', person.displayName || '', person.studentId || '', groups.join('、'));
+            }
+        } else if (paired.has(j)) {
+            if (!i) values = [values[0] + ' · 正式成绩', values[0] + ' · 赛后补题'];
+            else if (cell.type === 'records') values = [scoreText(cell.raw[0]?.value), scoreText(cell.raw[1]?.value)];
+            else values.push('');
+        }
+        return values.map(value => ({ type: 'string', value: scoreText(value) }));
+    }));
 }
 
 export function boardCsv(rows: ReturnType<typeof exportCells>) {
