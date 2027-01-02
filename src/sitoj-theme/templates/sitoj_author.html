@@ -2,11 +2,12 @@
 {% block content %}
 {% set author = UiContext.sit.authoring %}
 <form class="sj sj-stack sj-authoring" method="post" data-sitoj-guard="off" novalidate>
+  <input type="hidden" name="formMode" value="web">
   <section class="sj-card sj-rules">
     <div class="sj-line">
       <h2>题目信息</h2>
       <div class="sj-line">
-        <a href="{{ advanced }}">多语言与附件</a>
+        <a data-advanced href="{{ advanced }}">原版题面与附件</a>
         {% if not pdoc %}<button type="button" class="sj-btn" data-example>载入示例数据</button>{% endif %}
       </div>
     </div>
@@ -25,36 +26,51 @@
   <section class="sj-card sj-rules">
     <div class="sj-line"><h2>题面</h2><button type="button" class="sj-btn" data-preview-task>预览题面</button></div>
     <textarea aria-label="题面" rows="10" name="statement" placeholder="使用 Markdown 填写题目描述、输入格式和输出格式" required>{{ bodyText }}</textarea>
-    {% if not pdoc %}
+    <label><input type="checkbox" name="sampleEnabled" {% if sample.raw %}checked{% endif %}> 包含样例（允许输入或输出为空）</label>
     <div class="sj-fields">
-      <label>样例输入<textarea name="sampleIn" rows="3" spellcheck="false"></textarea></label>
-      <label>样例输出<textarea name="sampleOut" rows="3" spellcheck="false"></textarea></label>
+      <label>样例输入<textarea name="sampleIn" rows="3" spellcheck="false">{{ sample.input }}</textarea></label>
+      <label>样例输出<textarea name="sampleOut" rows="3" spellcheck="false">{{ sample.output }}</textarea></label>
     </div>
+  </section>
+  <section class="sj-card sj-rules">
+    <div class="sj-line"><h2>评测配置</h2>
+      <a data-config-link {% if configLink %}href="{{ configLink }}"{% else %}hidden{% endif %}>原版高级配置</a>
+    </div>
+    {% if limits %}
+      <div class="sj-fields sj-limits">
+        <label>时间限制（ms）<input name="ms" type="number" min="1" max="60000" list="sj-ms" value="{{ limits.ms }}" required></label>
+        <datalist id="sj-ms">{% for n in [500,1000,2000,3000] %}<option value="{{ n }}"></option>{% endfor %}</datalist>
+        <label>内存限制（MB）<input name="mb" type="number" min="1" max="4096" list="sj-mb" value="{{ limits.mb }}" required></label>
+        <datalist id="sj-mb">{% for n in [128,256,512] %}<option value="{{ n }}"></option>{% endfor %}</datalist>
+        <label>评测方式<select name="comparison">{% for id,label in comparisons %}<option value="{{ id }}" {% if limits.mode == id %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      </div>
+      <small>可直接填写数值。浮点比较允许指定的绝对或相对误差。自定义评测程序与分组计分请在保存后打开高级配置。</small>
+    {% else %}
+      <p>已保留自定义配置。修改时限、评测程序或测试点分组，请打开高级配置。</p>
     {% endif %}
   </section>
-  {% if author.assign %}
   <section class="sj-card sj-rules">
-    <div class="sj-line"><h2>测试数据与参考程序</h2>
-      <select name="method" aria-label="测试数据来源"><option value="manual">填写测试数据</option><option value="files">上传测试文件</option></select>
-    </div>
+    <div class="sj-line"><h2>测试数据</h2><button type="button" class="sj-btn" data-add-case>＋ 添加测试点</button></div>
+    <div data-existing></div>
     <div data-cases></div>
-    <div data-uploads hidden><label>测试数据包或文件<input type="file" name="files" multiple></label>
-      <small>选择一个 ZIP 数据包，或同时选择输入、输出和评测配置文件。</small>
-    </div>
-    <div class="sj-line"><button type="button" class="sj-btn" data-add-case>＋ 添加测试点</button>
-      <select name="lang" aria-label="参考程序语言">{% for l in langs %}<option value="{{ l.id }}" {% if l.id == initialLang %}selected{% endif %}>{{ l.label }}</option>{% endfor %}</select>
-    </div>
-    <label>参考程序<textarea aria-label="参考程序" name="reference" rows="9" spellcheck="false" placeholder="填写完整程序，使用所选语言评测"></textarea></label>
-    <small>「检查并加入作业」会保存题目和测试数据，并正式提交参考程序。题目公开后，代码可见范围为{{ author.scope }}。通过评测后进入选题。</small>
+    <label>上传 ZIP 数据包或测试文件<input type="file" name="files" multiple accept=".zip,.in,.out,.ans"></label>
+    <small>同名文件会被替换，其他文件保留。请按编号配对，例如 1.in 和 1.out。ZIP 根目录最多放 1000 个测试文件，解压后总计不超过 128 MB。移除操作在保存时生效。</small>
+  </section>
+  {% if canSubmit %}
+  <section class="sj-card sj-rules">
+    <div class="sj-line"><h2>参考程序</h2><select name="lang" aria-label="参考程序语言">{% for l in langs %}<option value="{{ l.id }}" {% if l.id == initialLang %}selected{% endif %}>{{ l.label }}</option>{% endfor %}</select></div>
+    <textarea aria-label="参考程序" name="reference" rows="9" spellcheck="false" placeholder="填写完整程序，使用所选语言评测"></textarea>
+    <small>验证会正式提交参考程序。题目公开后，代码可见范围为{{ author.scope }}。</small>
   </section>
   {% endif %}
   <div class="sj-feedback" hidden role="alert"></div>
   <div data-result aria-live="polite" hidden class="sj-card"></div>
   <div class="sj-line sj-author-actions">
-    {% if filesLink %}<a href="{{ filesLink }}">管理测试数据</a>{% else %}<span>新题默认在题库隐藏</span>{% endif %}
+    <span data-mode>{{ '编辑已有题目' if pdoc else '新题默认在题库隐藏' }}</span>
     <div class="sj-line">
-      <button class="sj-btn {% if not author.assign %}primary{% endif %}" type="button" data-save-task>{{ '保存修改' if pdoc else '仅保存题面' }}</button>
-      {% if author.assign %}<button type="button" class="sj-btn primary" data-verify-task>检查并加入作业　→</button>{% endif %}
+      <button class="sj-btn" type="button" data-save-task>保存修改</button>
+      {% if canSubmit %}<button type="button" class="sj-btn primary" data-verify-task>保存并验证</button>
+      {% if author.assign %}<button type="button" class="sj-btn" data-assign-task>检查并加入作业　→</button>{% endif %}{% endif %}
     </div>
   </div>
   <dialog class="sj-dialog sj-task-preview">

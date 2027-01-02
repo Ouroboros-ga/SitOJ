@@ -3,85 +3,25 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { validateTrainingDag } from '../../src/sitoj-theme/frontend/form-rules.ts';
-import {
-    buildPrefillCreateUrl,
-    buildTrainingBridgeUrl,
-    extractDomainPrefix,
-    extractTrainingIdFromPath,
-    formatAndValidateDagJson,
-    parsePrefillParams,
-    suggestTeamId,
-    TRAINING_DAG_TEMPLATES,
-} from '../../src/sitoj-theme/frontend/ux-helpers-core.ts';
+import { parsePrefillParams, suggestTeamId } from '../../src/sitoj-theme/frontend/ux-helpers-core.ts';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(testDir, '../..');
 
-test('extractDomainPrefix parses domain routes and system fallback cleanly', () => {
-    assert.deepEqual(extractDomainPrefix('/d/c_2026_1/training/abc'), {
-        domainId: 'c_2026_1',
-        prefix: '/d/c_2026_1',
-    });
-    assert.deepEqual(extractDomainPrefix('/d/acm_team'), {
-        domainId: 'acm_team',
-        prefix: '/d/acm_team',
-    });
-    assert.deepEqual(extractDomainPrefix('/training/abc'), {
-        domainId: 'system',
-        prefix: '',
-    });
-    assert.deepEqual(extractDomainPrefix('/'), {
-        domainId: 'system',
-        prefix: '',
-    });
-});
-
-test('extractTrainingIdFromPath extracts training IDs and ignores reserved segments', () => {
-    assert.equal(extractTrainingIdFromPath('/d/c_2026_1/training/65a1b2c3d4e5f60718293a4b'), '65a1b2c3d4e5f60718293a4b');
-    assert.equal(extractTrainingIdFromPath('/training/65a1b2c3d4e5f60718293a4b/edit'), '65a1b2c3d4e5f60718293a4b');
-    assert.equal(extractTrainingIdFromPath('/d/c_2026_1/training/create'), null);
-    assert.equal(extractTrainingIdFromPath('/training/edit'), null);
-    assert.equal(extractTrainingIdFromPath('/d/c_2026_1/training'), null);
-    assert.equal(extractTrainingIdFromPath('/d/c_2026_1/contest/123'), null);
-});
-
-test('bridge and prefill URL builders/parsers round-trip cleanly', () => {
-    assert.equal(
-        buildTrainingBridgeUrl('/d/c_2026_1', 'tid123', 'contest'),
-        '/d/c_2026_1/domain/training-to-contest?tid=tid123&targetType=contest',
-    );
-    assert.equal(
-        buildTrainingBridgeUrl('', 'tid456', 'homework'),
-        '/domain/training-to-contest?tid=tid456&targetType=homework',
-    );
-
-    const url = buildPrefillCreateUrl('/d/c_2026_1', 'homework', ['1001', ' 1002 ', '1001', ''], '第一周作业');
-    assert.ok(url.startsWith('/d/c_2026_1/homework/create?'));
-    const search = url.slice(url.indexOf('?'));
-    assert.deepEqual(parsePrefillParams(search), {
-        pids: '1001,1002',
-        pidCount: 2,
-        title: '第一周作业',
-    });
+test('native fallback retains prefill order, removes duplicate IDs and trims names', () => {
+    const search = '?sitoj_pids=1001,%201002,1001,,&sitoj_title=%20第一周作业%20';
+    assert.deepEqual(parsePrefillParams(search), { pids: '1001,1002', pidCount: 2, title: '第一周作业' });
     assert.equal(parsePrefillParams(''), null);
     assert.equal(parsePrefillParams('?foo=bar'), null);
 });
 
-test('TRAINING_DAG_TEMPLATES and formatAndValidateDagJson pass validateTrainingDag', () => {
-    assert.equal(validateTrainingDag(TRAINING_DAG_TEMPLATES.single), null);
-    assert.equal(validateTrainingDag(TRAINING_DAG_TEMPLATES.multi), null);
-
-    const ok = formatAndValidateDagJson('[{"_id":1,"title":"入门","requireNids":[],"pids":[1001,1002]}]');
-    assert.equal(ok.ok, true);
-    if (ok.ok) {
-        assert.equal(ok.chapterCount, 1);
-        assert.equal(ok.problemCount, 2);
-        assert.ok(ok.formatted.includes('\n  {'));
-    }
-
-    const bad = formatAndValidateDagJson('{not json');
-    assert.equal(bad.ok, false);
+test('training and publishing are handled by their dedicated pages', () => {
+    const learning = readFileSync(resolve(repoRoot, 'src/sitoj-theme/lib/learning.ts'), 'utf8');
+    assert.match(learning, /sitoj_training_edit\.html/);
+    assert.match(learning, /sitoj_training_bridge/);
+    assert.match(learning, /sitoj_pids: node.pids/);
+    const publishing = readFileSync(resolve(repoRoot, 'src/sitoj-theme/lib/publishing.ts'), 'utf8');
+    assert.match(publishing, /parsePublishSelectionTokens\(h.request.query.sitoj_pids/);
 });
 
 test('suggestTeamId generates valid Hydro domain IDs and avoids system', () => {
@@ -110,15 +50,12 @@ test('UX helper integration, CSS tokens, and all four sitoj-tools templates meet
     assert.ok(!uxSrc.includes("from 'vj/"));
     assert.ok(uxSrc.includes('enhanceDomainCreatePage'));
     assert.ok(!uxSrc.includes('enhanceDomainDashboardPage'), '应移除 domain_dashboard 重复的旧版 4 步引导卡');
-    assert.ok(uxSrc.includes('enhanceTrainingDetailPage'));
-    assert.ok(uxSrc.includes('enhanceEventCreateOrEditPage'));
-    assert.ok(uxSrc.includes('enhanceTrainingEditPage'));
-
-    assert.ok(cssSrc.includes(':has(input:checked)'));
-    assert.ok(cssSrc.includes('@supports not selector(:has(*))'));
-    assert.ok(cssSrc.includes('.sitoj-preset-card'));
-    assert.ok(cssSrc.includes('.sitoj-segmented'));
-    assert.ok(cssSrc.includes('.sitoj-dag-helper'));
+    assert.ok(uxSrc.includes('prefillNativeEvent'));
+    assert.doesNotMatch(uxSrc, /enhanceTrainingDetailPage|enhanceTrainingEditPage|enhanceEventCreateOrEditPage/);
+    assert.doesNotMatch(cssSrc, /\.sitoj-(preset-card|segmented|dag-helper|workflow-card|bridge-panel|receipt|dropzone|config-preview)/);
+    for (const selector of ['.sitoj-brand-link', '.sitoj-toast', '.sitoj-field-invalid', '.sitoj-motto__title']) {
+        assert.ok(cssSrc.includes(selector));
+    }
     assert.ok(!cssSrc.toLowerCase().includes('#5f9fd6'));
     assert.ok(!cssSrc.includes('forced-color-adjust: none'));
 
@@ -142,7 +79,7 @@ test('UX helper integration, CSS tokens, and all four sitoj-tools templates meet
     const wizardTpl = readFileSync(resolve(repoRoot, 'src/sitoj-tools/templates/sitoj_team_wizard.html'), 'utf-8');
     assert.ok(wizardTpl.includes('sitoj-gen-team-id'), '团队向导应包含随机生成建议 ID 按钮');
     assert.ok(wizardTpl.includes('sitoj-copy-share-btn'), '团队向导应包含复制通知文案按钮');
-    assert.ok(wizardTpl.includes('sitoj-config-preview'), '团队向导应包含实时配置摘要条');
+    assert.ok(wizardTpl.includes('sj-config-preview'), '团队向导应包含实时配置摘要条');
 
     const bridgeTpl = readFileSync(resolve(repoRoot, 'src/sitoj-tools/templates/sitoj_training_bridge.html'), 'utf-8');
     assert.ok(bridgeTpl.includes('chapterGroups'), '题单桥接页应支持按章节分组展示');

@@ -3,11 +3,12 @@ import {
     ContestModel, DomainModel, Handler, PERM, PRIV, ProblemModel, SettingModel, STATUS, UserModel, moment, type Context,
 } from 'hydrooj';
 import { activity, invalidateDomainBoards, leaderboard, memberships, refreshBoards, tasks } from './lib/dashboard';
+import { guardEventForms, secondaryPage } from './lib/secondary';
 import { installStylesheet } from './lib/stylesheet';
 import { installSharing, scopeFor } from './lib/sharing';
 import { pageFrame, teaches } from './lib/frame';
 import { installPublishing, publishingPage } from './lib/publishing';
-import { authoringPage, StatementPreviewHandler } from './lib/author';
+import { authoringPage, installAuthorHooks, StatementPreviewHandler } from './lib/author';
 import { readableRecords, recordDetailPage, recordsPage } from './lib/records';
 import { installMemberInlineTools, memberPage } from './lib/members';
 import { installTeamSettings } from './lib/settings';
@@ -207,6 +208,8 @@ export async function apply(ctx: Context) {
     ctx.on('handler/after/ProblemMain#post', invalidateDomain);
 
     ctx.Route('sitoj_teaching', '/teaching', TeachingHandler);
+    installAuthorHooks(ctx);
+    guardEventForms(ctx);
     ctx.Route('sitoj_preview', '/problem/preview-statement', StatementPreviewHandler);
     ctx.on('problem/list', async (query, h) => {
         const { state, star, keyword, topic, level } = h.request.query;
@@ -253,6 +256,8 @@ export async function apply(ctx: Context) {
         if (!h.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
             h.UiContext.sit = { ...(h.UiContext.sit || {}), page };
             await pageFrame(h, page, h.response.body?.page_name || page.split('.')[0]);
+            if (/^(homework|contest)_(problemlist|scoreboard|clarification)\.html$/.test(page)) eventPage(h, page);
+            await secondaryPage(h, page);
             if (page === 'main.html') await welcome(h);
             if (page === 'user_detail.html') publicProfile(h);
             if (page === 'problem_statistics.html') statisticsPage(h);
@@ -320,7 +325,7 @@ export async function apply(ctx: Context) {
             if (page === 'domain_user.html') await memberPage(h);
             if (page === 'home_domain.html') await enhanceHomeDomainPage(h);
             if (page === 'record_main.html' && !h.request.query.fullStatus) await recordsPage(h);
-            if (page === 'problem_edit.html') authoringPage(h);
+            if (page === 'problem_edit.html') await authoringPage(h);
             if (page === 'problem_import.html' && !h.response.body?.type) {
                 h.response.template = 'sitoj_import.html';
                 h.response.body = { page_name: 'sitoj_import' };
@@ -349,6 +354,7 @@ export async function apply(ctx: Context) {
             if (/^(homework|contest)_(detail|problemlist|scoreboard|manage|user|clarification|balloon|files|print)\.html$/.test(page)) {
                 eventPage(h, page);
             }
+            await secondaryPage(h, page);
         } catch (error) {
             // Keep Hydro's original page usable if the analytics database is unavailable.
             console.error('[sitoj-theme]', page, error);

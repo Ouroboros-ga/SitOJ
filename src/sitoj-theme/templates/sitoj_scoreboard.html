@@ -1,0 +1,5 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+{{ set(UiContext, 'tdoc', tdoc) }}{{ set(UiContext, 'tsdoc', tsdoc) }}
+<div class="sj-board-host">{% include "partials/sj_scoreboard.html" %}</div>
+{% endblock %}

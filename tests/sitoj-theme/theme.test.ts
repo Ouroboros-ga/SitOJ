@@ -100,7 +100,7 @@ const layout = '<!DOCTYPE html>\n<html lang="zh" data-app="Hydro">\n<head>'
 test('首屏在脚本执行前按原顺序加载整套样式，片段保持原样', () => {
     const { css, href } = themeStyles(frontend);
     assert.match(href, /^\/sitoj-theme\.[a-f0-9]{16}\.css$/);
-    const sheets = ['sitoj-theme', 'portal', 'workspace', 'frame', 'teaching', 'publish', 'records', 'library'];
+    const sheets = ['sitoj-theme', 'portal', 'workspace', 'frame', 'teaching', 'publish', 'records', 'library', 'secondary'];
     assert.equal(css, sheets.map(name => readFileSync(resolve(frontend, name + '.css'), 'utf8')).join('\n'));
     const html = withStylesheet(layout, href);
     assert.ok(html.includes('href="/theme.css"><link rel="stylesheet" data-sitoj-theme href="' + href + '">\n</head>'));

@@ -1,0 +1,26 @@
+{% extends "contest_scoreboard.html" %}
+{% block content %}
+<div class="row"><div class="medium-12 columns scoreboard--{{ tdoc.rule }}">
+  <div class="section visible">
+    <div class="section__header">
+      <h1 class="section__title">{{ tdoc.title }}
+        {% for item in board.exports %}
+          <a class="button" data-no-instant href="{{ item.href }}">导出 {{ item.label }}</a>
+        {% endfor %}
+        {% if board.unlock %}
+          <form method="post"><button class="button" name="operation" value="unlock">解榜</button></form>
+        {% endif %}
+      </h1>
+      {% if not board.withheld and board.privateInfo %}
+        <div class="section__tools">
+          <select class="select filter" name="list" aria-label="筛选分组">
+            <option value="all">全部成员</option><option value="star">已关注</option><option value="rank">参与排名</option>
+            {% for group in groups %}<option value="{{ group.uids.join(',') }}">{{ group.name }}</option>{% endfor %}
+          </select>
+        </div>
+      {% endif %}
+    </div>
+    {% include "partials/scoreboard.html" %}
+  </div>
+</div></div>
+{% endblock %}

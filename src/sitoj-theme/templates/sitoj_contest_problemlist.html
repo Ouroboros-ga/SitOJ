@@ -1,0 +1,30 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+{{ set(UiContext,'tdoc',tdoc) }}{{ set(UiContext,'tsdoc',tsdoc) }}
+<div class="sj sj-stack sj-round">
+  <section class="sj-card">
+    <header class="sj-line"><h2>{{ '赛后补题' if event.ended else '比赛题目' }}</h2><a href="#questions">答疑 ↓</a></header>
+    {% for task in tasks %}
+    <div class="sj-line sj-item">
+      <b class="sj-pid">{{ utils.getAlphabeticId(loop.index0) }}</b>
+      <div class="sj-grow">
+        <a class="sj-title" href="{{ url('problem_detail',pid=task.pid,query={tid:tdoc.docId}) }}">{{ task.title }}</a>
+        <div class="sj-summary">{% if task.config.timeMax %}{{ task.config.timeMax }} ms · {{ task.config.memoryMax }} MB{% endif %}
+          {% if task.max %}　满分 {{ task.max }} 分{% endif %}</div>
+      </div>
+      {% if task.totals %}<span>通过 / 提交　{{ task.totals[0] }} / {{ task.totals[1] }}</span>{% endif %}
+      {% if task.score != null %}<b>{{ task.score }} 分</b>{% endif %}
+      {% if task.rid %}<a href="{{ url('record_detail',rid=task.rid) }}">{% endif %}<span class="sj-status{% if task.accepted %} is-open{% endif %}">{{ task.state }}</span>{% if task.rid %}</a>{% endif %}
+      {% if task.correction %}<a href="{{ url('record_detail',rid=task.correction) }}">补题记录</a>{% endif %}
+      {% if task.config.type != 'objective' and event.active %}<a class="sj-btn" href="{{ url('problem_submit',pid=task.pid,query={tid:tdoc.docId}) }}">提交代码</a>{% endif %}
+    </div>
+    {% endfor %}
+    {% for file in tdoc.privateFiles %}<a class="sj-btn" href="{{ url('contest_file_download',tid=tdoc.docId,filename=file.name,type='private') }}">{{ file.name }}</a>{% endfor %}
+  </section>
+  <details class="sj-card"><summary>我的提交 · {{ recent.length }}</summary>
+    {% for item in recent %}<div class="sj-line sj-item"><b>{{ item.title }}</b><span>{{ item.user }} · {{ item.lang }}</span>{{ datetimeSpan(item.rid)|safe }}<a href="{{ url('record_detail',rid=item.rid) }}">{{ item.state }}</a></div>
+    {% else %}<p>{{ '尚未提交' if canViewRecord else '当前赛制暂不显示提交详情' }}</p>{% endfor %}
+  </details>
+  {% include "partials/sj_questions.html" %}
+</div>
+{% endblock %}

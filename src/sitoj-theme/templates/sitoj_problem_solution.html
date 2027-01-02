@@ -1,0 +1,11 @@
+{% extends "problem_solution.html" %}
+{% block content %}
+<div class="sj sj-reading sj-problem-solution">
+  <nav class="sj-tabs" aria-label="学习资料">
+    <a href="{{ url('problem_detail',pid=pdoc.docId) }}">题目描述</a>
+    <a href="{{ url('problem_solution',pid=pdoc.docId) }}" aria-current="page">题解</a>
+    {% if handler.user.hasPerm(perm.PERM_VIEW_DISCUSSION) %}<a href="{{ url('discussion_node',type='problem',name=pdoc.docId) }}">讨论</a>{% endif %}
+  </nav>
+  {{ super() }}
+</div>
+{% endblock %}

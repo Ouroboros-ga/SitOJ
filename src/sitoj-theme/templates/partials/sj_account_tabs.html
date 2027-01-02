@@ -1,0 +1,5 @@
+<nav class="sj-tabs" aria-label="账号设置">
+  {% for id,label in {account:'个人资料',preference:'偏好设置',security:'安全设置'} %}
+    <a href="{{ url('home_security') if id == 'security' else url('home_settings',category=id) }}" {% if page_name == 'home_' + id %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

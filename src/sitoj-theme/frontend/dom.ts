@@ -7,7 +7,7 @@ export async function request(url: string, init: RequestInit = {}, hint = '请�
     headers.set('Accept', 'application/json');
     const response = await fetch(dest, {
         ...init, headers, cache: 'no-store',
-        signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(18000) : undefined,
+        signal: init.signal ?? (typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(18000) : undefined),
     });
     if (response.status === 401 || response.redirected) throw new Error('请重新登录后再试。');
     const data = response.status === 429 ? {} : await response.json();

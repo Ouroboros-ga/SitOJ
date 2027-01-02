@@ -5,7 +5,7 @@ import type { Context } from 'hydrooj';
 
 // Preserve cascade order. Hydro normally waits for the async UI runtime to
 // execute entry.js before mounting any CSS imported from a page script.
-const files = ['sitoj-theme', 'portal', 'workspace', 'frame', 'teaching', 'publish', 'records', 'library'];
+const files = ['sitoj-theme', 'portal', 'workspace', 'frame', 'teaching', 'publish', 'records', 'library', 'secondary'];
 
 export function themeStyles(directory: string) {
     const css = files.map(name => readFileSync(join(directory, name + '.css'), 'utf8')).join('\n');
