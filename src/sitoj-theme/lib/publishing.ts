@@ -547,7 +547,7 @@ export class PublishResolveHandler extends Handler {
             ));
             const refDocs = await ProblemModel.getMulti(targetDomainId, {
                 'reference.domainId': { $in: originDomainIds },
-            } as any).toArray();
+            } as any, [...fields]).toArray();
             const directOriginIds = externalInputs
                 .filter((i) => (i.problem.reference?.domainId ?? i.sourceDomainId).toLowerCase() === targetDomainId.toLowerCase())
                 .map((i) => i.problem.reference?.pid ?? i.problem.docId);
