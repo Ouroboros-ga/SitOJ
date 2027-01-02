@@ -455,3 +455,40 @@ test('D · 从本团队、总题库或题单选题，分页总数覆盖末页，
     assert.equal(copy.hidden, true);
     assert.deepEqual(copy.reference, { domainId: 'system', pid: 1 });
 });
+
+test('D · 无脚本题单转换直接发布作业，再转比赛复用同一引用，取消公开和互看均生效', async t => {
+    const { DomainModel: teams, ProblemModel: problems, TrainingModel: training, ContestModel: contests } = api;
+    const path = '/domain/training-to-contest';
+    await teams.add('source', 2, '来源', '');
+    await teams.add('course', 2, '目标', '');
+    await problems.add('source', 'P100', '求和', '题面', 2);
+    const tid = await training.add('source', '循环', '', 2, [{ _id: 1, title: '求和', pids: [1], requireNids: [] }]);
+    async function submit(targetType) {
+        const h = await visit(path, { domainId: 'source', query: { targetType, tid: String(tid) } });
+        await event('handler/after', h);
+        const page = await browserPage(t, h, false);
+        assert.ok(await page.isChecked('input[type=radio][value=' + targetType + ']'));
+        assert.equal(await page.isDisabled('[name=endAt]'), targetType !== 'homework');
+        await page.selectOption('[name=targetDomainId]', 'course');
+        await page.selectOption('[name=hideScope]', targetType === 'homework' ? 'imported_only' : 'none');
+        await page.uncheck('[name=autoHide]');
+        if (targetType === 'contest') await page.uncheck('[name=allowViewCode]');
+        const sent = page.waitForRequest(req => req.method() === 'POST');
+        await page.click('#sitoj-bridge-submit-btn');
+        const body = Object.fromEntries(new URLSearchParams((await sent).postData()));
+        assert.equal(body.formMode, 'web');
+        const result = (await visit(path, { domainId: 'source', body })).response.body;
+        assert.ok(result.createdEvent, result.errorMessage);
+        return contests.get('course', new api.ObjectId(result.createdEvent.viewUrl.split('/').pop()));
+    }
+    const hw = await submit('homework');
+    assert.equal(hw.rule, 'homework');
+    assert.equal(hw.sitojAutoUnhidePids, undefined);
+    assert.equal((await problems.get('course', 1)).hidden, true);
+    const contest = await submit('contest');
+    assert.equal(contest.autoHide, false);
+    assert.equal(contest.allowViewCode, false);
+    assert.deepEqual(contest.pids, hw.pids);
+    assert.equal(await problems.count('course', {}), 1);
+    assert.equal((await problems.get('course', 1)).hidden, true);
+});
