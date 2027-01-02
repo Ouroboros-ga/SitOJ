@@ -211,6 +211,16 @@ class GradeExportHandler extends Handler {
         this.domain = await DomainModel.get(domainId);
     }
 
+    // This multi-activity export reads full statuses, never a frozen projection.
+    private checkGradeAccess(tdoc: any) {
+        if (!tdoc || !this.user.hasPerm(tdoc.rule === 'homework'
+            ? PERM.PERM_VIEW_HOMEWORK_SCOREBOARD : PERM.PERM_VIEW_CONTEST_SCOREBOARD)
+            || !ContestModel.canShowScoreboard.call(this, tdoc)
+            || (ContestModel.isLocked(tdoc) && !ContestModel.canViewHiddenScoreboard.call(this, tdoc))) {
+            throw new Error('所选成绩暂不可查看，请核对权限或等待解榜。');
+        }
+    }
+
     private async loadPageData(domainId: string) {
         const [contests, groups] = await Promise.all([
             ContestModel.getMulti(domainId, {}).sort({ beginAt: -1, _id: -1 }).toArray(),
@@ -308,6 +318,7 @@ class GradeExportHandler extends Handler {
             }
 
             for (const tdoc of selectedContests) {
+                this.checkGradeAccess(tdoc);
                 const tidStr = tdoc.docId.toHexString();
                 const rawWeight = payload[`weight_${tidStr}`];
                 const weight = rawWeight === undefined || rawWeight === '' ? 1 : Number(rawWeight);
@@ -358,11 +369,12 @@ class GradeExportHandler extends Handler {
                 .map((uid): GradeUser | null => {
                     const u = udict[uid];
                     if (!u) return null;
+                    const identified = uid === this.user._id || this.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO);
                     return {
                         uid,
-                        uname: u.uname,
-                        studentId: u.studentId || '',
-                        displayName: u.displayName || u.uname,
+                        uname: identified ? u.uname : '成员 ' + uid,
+                        studentId: identified ? u.studentId || '' : '',
+                        displayName: identified ? u.displayName || u.uname : '成员 ' + uid,
                         groups: userGroupsMap.get(uid) ?? [],
                     };
                 })
@@ -375,6 +387,12 @@ class GradeExportHandler extends Handler {
                 roundDigits: 2,
                 markUnsubmitted: true,
             });
+
+            const current = await ContestModel.getMulti(domainId, {
+                docId: { $in: selectedContests.map(t => t.docId) },
+            }).toArray();
+            const byId = new Map(current.map(t => [String(t.docId), t]));
+            for (const t of selectedContests) this.checkGradeAccess(byId.get(String(t.docId)));
 
             if (payload.action === 'preview') {
                 const columns = selected.map((item, i) => {

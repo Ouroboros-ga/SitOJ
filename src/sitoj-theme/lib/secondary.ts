@@ -62,7 +62,11 @@ function installBoardProtection(ctx: Context) {
                 return;
             }
             const assigned = t.rule === 'homework' && t.assign?.length
-                ? new Set<number>((await UserModel.listGroup(h.domain._id, undefined, t.assign)).flatMap(g => g.uids))
+                ? new Set<number>([
+                    ...(await UserModel.listGroup(h.domain._id, undefined, t.assign)).flatMap(g => g.uids),
+                    // Hydro also treats a user's numeric ID as a personal group.
+                    ...t.assign.filter(name => /^\d+$/.test(name)).map(Number),
+                ])
                 : undefined;
             let fresh = true;
             if (policy.locked && hasFrozenProjection(current.rule)) {
