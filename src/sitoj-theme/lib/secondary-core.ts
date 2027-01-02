@@ -71,6 +71,18 @@ export function clarificationAccess(management: boolean, teacher: boolean, atten
     return { manage: management && teacher, ask: !management && attending && active };
 }
 
+// A stale projection can outlive a change to the freeze time. Withhold
+// totals and ranks too if any visible record is newer than that cutoff.
+export function containsLateRecord(rows: ScoreboardRow[], lockAt: Date) {
+    const late = (rid: unknown) => {
+        if (!rid) return false;
+        const id = String(rid);
+        return !/^[a-f\d]{24}$/i.test(id) || Number.parseInt(id.slice(0, 8), 16) * 1000 > lockAt.getTime();
+    };
+    return rows.slice(1).some(row => row.some(c => c.type === 'record' ? late(c.raw)
+        : c.type === 'records' && (!Array.isArray(c.raw) || c.raw.some(r => late(r.raw)))));
+}
+
 // Only these Hydro 5.1.5 rules actually build a frozen display projection.
 export function hasFrozenProjection(rule: string) {
     return ['acm', 'oi', 'ioi'].includes(rule);

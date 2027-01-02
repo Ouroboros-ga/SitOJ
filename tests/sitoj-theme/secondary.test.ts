@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { boardRows, clarificationAccess, discussionAccess, hasFrozenProjection, scoreText, secondaryTemplate } from '../../src/sitoj-theme/lib/secondary-core.ts';
+import { boardRows, clarificationAccess, containsLateRecord, discussionAccess, hasFrozenProjection, scoreText, secondaryTemplate } from '../../src/sitoj-theme/lib/secondary-core.ts';
 
 const root = 'src/sitoj-theme/';
 const read = (file: string) => readFileSync(root + file, 'utf8');
@@ -86,4 +86,12 @@ test('all styles registered, secondary controls loaded and user copy checked', (
     for (const file of ['frontend/author.ts', 'frontend/secondary.ts', 'lib/author-core.ts', 'lib/secondary-core.ts']) {
         assert.doesNotMatch(read(file), /域|训练计划|标签|标程|一键|innerHTML/);
     }
+});
+test('stale single and paired records beyond the freeze time withhold the entire board', () => {
+    const cutoff = new Date(1700000000000);
+    const rid = (seconds: number) => seconds.toString(16) + '0'.repeat(16);
+    const cell = { type: 'record' as const, value: '100', raw: rid(1699999999) };
+    assert.equal(containsLateRecord([[], [cell]], cutoff), false);
+    assert.equal(containsLateRecord([[], [{ ...cell, raw: rid(1700000001) }]], cutoff), true);
+    assert.equal(containsLateRecord([[], [{ type: 'records', value: '', raw: [cell, { raw: rid(1700000001) }] }]], cutoff), true);
 });

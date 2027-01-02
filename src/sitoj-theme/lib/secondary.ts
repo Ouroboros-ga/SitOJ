@@ -1,5 +1,5 @@
 import { ContestModel, type Context, type Handler, ObjectId, PERM, ValidationError } from 'hydrooj';
-import { boardRows, clarificationAccess, hasFrozenProjection, scoreText, secondaryTemplate } from './secondary-core';
+import { boardRows, clarificationAccess, containsLateRecord, hasFrozenProjection, scoreText, secondaryTemplate } from './secondary-core';
 import { verdict } from './verdict';
 
 export function guardEventForms(ctx: Context) {
@@ -22,10 +22,10 @@ export function guardEventForms(ctx: Context) {
 function scoreboard(h: Handler) {
     const d = h.response.body;
     const { tdoc, event, rows, udict, availableViews, groups = [] } = d;
-    const hidden = ContestModel.canViewHiddenScoreboard.call(h, tdoc);
-    const realtime = hidden && ['true', '1', 'on'].includes(h.request.query.realtime);
+    const canViewHidden = ContestModel.canViewHiddenScoreboard.call(h, tdoc);
+    const realtime = canViewHidden && ['true', '1', 'on'].includes(h.request.query.realtime);
     const locked = event.locked && !realtime;
-    const withheld = locked && !hasFrozenProjection(tdoc.rule);
+    const withheld = locked && (!hasFrozenProjection(tdoc.rule) || containsLateRecord(rows, tdoc.lockAt));
     const privateInfo = h.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO);
     const exports = Object.entries(availableViews || {}).filter(([id]) => id !== 'default'
         && (!locked || (!withheld && ['csv', 'html'].includes(id)))).map(([id, name]) => ({
