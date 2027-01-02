@@ -137,16 +137,16 @@ test('B · 500 道题按全库统计知识点，跨团队隔离，支持分层�
 
 test('B · 原生提交列表按 tid 和语言选中下拉项，翻页仍保留这两个条件', async () => {
     const tid = await api.ContestModel.add('alpha', '程序设计周赛', '', 2, 'acm', start, end, [1], false, { assign: [] });
-    const h = await request('/record', { query: { tid: String(tid), lang: 'cpp', page: '2' } });
+    const h = await request('/record', { query: { tid: String(tid), lang: 'c', page: '2' } });
     await h.get(h.args);
     await event('handler/after', h);
     const d = h.response.body;
     assert.equal(h.response.template, 'sitoj_records.html');
     assert.equal(d.eventOptions.find(e => e.selected).value, String(tid));
-    assert.equal(d.langOptions.find(e => e.selected).value, 'cpp');
+    assert.equal(d.langOptions.find(e => e.selected).value, 'c');
     const previous = new URL(d.previous, 'https://local.invalid');
     assert.equal(previous.searchParams.get('tid'), String(tid));
-    assert.equal(previous.searchParams.get('lang'), 'cpp');
+    assert.equal(previous.searchParams.get('lang'), 'c');
 });
 
 test('B · 同一条历史评测仅在团队共享开启且双方都在队时向同学公开文本，禁止下载', async () => {
@@ -155,7 +155,7 @@ test('B · 同一条历史评测仅在团队共享开启且双方都在队时向
     const peer = await users.create('peer@example.org', 'peer', 'local-only');
     for (const id of [uid, peer]) await teams.setUserRole('alpha', id, 'default', true);
     const pid = await api.ProblemModel.add('alpha', '', '求和', '题面', 2);
-    const rid = await records.add('alpha', pid, uid, 'cpp', 'int secret;', false);
+    const rid = await records.add('alpha', pid, uid, 'c', 'int secret;', false);
     await records.update('alpha', rid, { status: 1, score: 100 });
     async function detail(viewer) {
         const h = await request('/record/:rid', { uid: viewer, query: { rid: String(rid) } });
@@ -192,9 +192,9 @@ test('B · 首页跨班切换只展示本班任务和排名，正式判题后更
     const home = async domainId => (await page('main.html', { uid, domainId })).response.body;
     assert.deepEqual((await home('red')).todo.map(t => t.title), ['red作业']);
     assert.deepEqual((await home('blue')).todo.map(t => t.title), ['blue作业']);
-    await records.add('red', 1, uid, 'cpp', 'sample', false, { type: 'pretest', input: ['1'] });
+    await records.add('red', 1, uid, 'c', 'sample', false, { type: 'pretest', input: ['1'] });
     assert.equal((await home('red')).practice.tried, 0);
-    const rid = await records.add('red', 1, uid, 'cpp', 'official', false);
+    const rid = await records.add('red', 1, uid, 'c', 'official', false);
     const result = await records.update('red', rid, { status: 1, score: 100 });
     await event('record/change', result);
     const red = await home('red');
@@ -222,7 +222,7 @@ async function problemPage(pid, query = {}) {
 async function sampleProblem() {
     const pid = await api.ProblemModel.add('alpha', '', '两数和', statement, 2);
     await api.ProblemModel.edit('alpha', pid, {
-        config: 'type: default\nlangs: [cpp]\n', additional_file: [{ name: 'map.png', size: 135 }],
+        config: 'type: default\nlangs: [c]\n', additional_file: [{ name: 'map.png', size: 135 }],
     });
     return pid;
 }
