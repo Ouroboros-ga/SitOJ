@@ -4,12 +4,14 @@ import test from 'node:test';
 
 // Run the actual registered callbacks without starting a database or an HTTP server.
 const stub = `
-    export const ContestScoreboardHiddenError = Error, ValidationError = Error;
+    export const ContestScoreboardHiddenError = Error, ValidationError = Error, UserFacingError = Error;
     export const DomainModel = {}, Handler = class {}, moment = () => ({ tz: () => ({ format: () => 'date' }) });
     export const PRIV = {}, ProblemModel = {}, STATUS = {}, SystemModel = { get: () => ['sample-key'] }, TrainingModel = {};
     export const UserModel = {}, PERM = { PERM_VIEW_USER_PRIVATE_INFO: 'private' }, ObjectId = class {};
     export const Types = { Boolean: [value => !!value] };
     export const ContestModel = {
+        RULES: { strictioi: { statusSort: {score: -1}, scoreboard: async () => [[[]], {}] } },
+        getMultiStatus: () => ({toArray: async () => []}),
         isDone: () => false, canShowRecord: () => false, isLocked: t => !!t.lockAt,
         canViewHiddenScoreboard: () => false, canShowScoreboard: () => true,
         get: async function () { return this.current; }, getClarification: async function () { return this.question; },
@@ -36,7 +38,7 @@ function request(channel: string, view: string, frozen: boolean) {
         tdoc, args: { tid: 'a', view, pjax: channel === 'pjax' }, session: { legacy: channel === 'legacy' },
         request: { json: channel === 'json', query: { classic: channel === 'classic' ? '1' : '' } },
         domain: { _id: 'team' }, user: { _id: 1, own: () => false, hasPerm: () => false },
-        response: {} as any, url: () => '/record', limitRate: async () => {}, renderHTML: async (_, data) => JSON.stringify(data),
+        response: {} as any, translate: key => key, url: () => '/record', limitRate: async () => {}, renderHTML: async (_, data) => JSON.stringify(data),
         binary(file) { this.response.body = file; },
     };
 }
@@ -102,7 +104,7 @@ test('jury hook rejects string-like operations and cross-contest replies before 
     h.request.body.operation = ['clarification'];
     await assert.rejects(reply(h), /operation/);
 });
-test('multi-activity grade preview and CSV recheck locks and mask roster usernames', async () => {
+test('multi-activity grade preview and CSV recheck locks and mask roster usernames', async t => {
     let Export;
     await tools.apply({ Route(name, path, Handler) { if (name === 'sitoj_grade_export') Export = Handler; }, injectUI() {} } as any);
     const cursor = items => ({ sort() { return this; }, project() { return this; }, toArray: async () => items });
@@ -111,7 +113,7 @@ test('multi-activity grade preview and CSV recheck locks and mask roster usernam
     UserModel.getList = async () => ({ 3: { uname: '2026111111' } });
     DomainModel.getRoles = async () => [];
     DomainModel.getMultiUserInDomain = () => cursor([{ uid: 3 }]);
-    ContestModel.getMultiStatus = () => cursor([{ uid: 3, score: 99, journal: [{}] }]);
+    t.mock.method(ContestModel, 'getMultiStatus', () => cursor([{ uid: 3, score: 99, journal: [{}] }]));
     for (const locked of [false, true]) {
         for (const action of ['preview', 'export']) {
             ContestModel.getMulti = (_, query) => cursor([{ ...contest, lockAt: query.docId && locked ? new Date() : null }]);
@@ -188,5 +190,69 @@ test('public participant identifiers are opaque in rows, team lists, filters and
             assert.equal(d.rows[1][0].type, 'string');
             assert.equal(h.response.template, 'sitoj_scoreboard_classic.html');
         } else assert.equal(d.rows[1][0].raw, d.groups[0].uids[0]);
+    }
+});
+test('authorized frozen ACM page, CSV and HTML re-rank the same journal instead of cached totals', async () => {
+    const rid = { getTimestamp: () => new Date(60000) };
+    const statuses = [
+        { uid: 20, accept: 0, time: 0, journal: [] },
+        { uid: 30, accept: 0, time: 0, journal: [{ rid, score: 100 }] },
+    ];
+    const original = ContestModel.getMultiStatus;
+    ContestModel.getMultiStatus = () => ({ toArray: async () => statuses });
+    ContestModel.canViewHiddenScoreboard = () => true;
+    ContestModel.RULES.acm = {
+        statusSort: { accept: -1, time: 1 },
+        stat(t, journal) {
+            assert.equal(t.lockAt, undefined);
+            assert.equal(t.unlocked, true);
+            return { accept: journal.length, time: journal.length * 60, detail: journal };
+        },
+        async scoreboard(config, translate, t, pdict, cursor) {
+            const ordered = await cursor.toArray();
+            assert.deepEqual(ordered.map(s => [s.uid, s.accept, s.score, s.time]), [[30, 1, 1, 60], [20, 0, 0, 0]]);
+            const header = [{ type: 'rank', value: '#' }, { type: 'user', value: '成员' },
+                { type: 'solved', value: 'Solved' }, { type: 'problem', raw: 1, value: 'A' }];
+            const rows = ordered.map((s, i) => [
+                { type: 'rank', value: String(i + 1) }, { type: 'user', raw: s.uid },
+                { type: 'time', value: s.accept + '\n0:0' + s.time / 60 },
+                { type: 'record', value: s.accept ? '✓\n0:01' : '', raw: s.detail[0]?.rid, score: s.detail[0]?.score },
+            ]);
+            return [[header, ...rows], { 30: { uname: 'fast' }, 20: { uname: 'next' } }];
+        },
+    };
+    try {
+        for (const view of ['default', 'csv', 'html']) {
+            const h = request('modern', view, true);
+            h.tdoc.rule = 'acm';
+            h.args.realtime = '1';
+            h.user.hasPerm = () => true;
+            await before(h);
+            nativeResponse(h);
+            h.response.body.pdict[1].title = '求和';
+            await after(h);
+            const result = h.response.body;
+            if (view === 'default') {
+                assert.deepEqual(result.rows[1].map(c => c.value), ['1', 'fast', '1\n0:01', '✓\n0:01']);
+            } else {
+                const first = view === 'csv' ? result.split('\r\n')[1].split(',').map(c => JSON.parse(c))
+                    : JSON.parse(result).rows[1].map(c => c.value);
+                assert.deepEqual(first.slice(-6), ['1', '60', '1', '60', '0', '0']);
+                assert.match(result, /A 求和/);
+            }
+        }
+        assert.equal(statuses[1].accept, 0);
+        const bad = request('modern', 'csv', true);
+        bad.tdoc.rule = 'unknown';
+        bad.args.realtime = '1';
+        await before(bad);
+        nativeResponse(bad);
+        await assert.rejects(after(bad), e => /暂停展示和导出/.test(e.msg()));
+        assert.deepEqual(bad.response.body, {});
+        assert.equal(bad.response.pjax, null);
+    } finally {
+        ContestModel.canViewHiddenScoreboard = () => false;
+        ContestModel.getMultiStatus = original;
+        delete ContestModel.RULES.acm;
     }
 });

@@ -139,6 +139,33 @@ export function detachBoard(response: any) {
     return { body, template, pjax, type, disposition };
 }
 
+// Replay one read of the journal. Do not mutate the stored status or reuse
+// a cached detail, total or ordering calculated under the freeze.
+export function liveStatuses(tdoc: any, statuses: any[], rule: {
+    stat(t: any, journal: any[]): any;
+    statusSort: Record<string, 1 | -1>;
+}) {
+    const live = { ...tdoc, lockAt: undefined, unlocked: true };
+    const order = Object.entries(rule.statusSort);
+    const ordered = statuses.map(s => {
+        if (!s.journal?.length && Object.keys(s.detail || {}).length) throw new Error('缺少提交记录');
+        const journal = (s.journal || []).map(j => ({ ...j })).sort((a, b) =>
+            a.rid.getTimestamp().getTime() - b.rid.getTimestamp().getTime());
+        const stats = rule.stat(live, journal);
+        if (order.some(([key]) => !Number.isFinite(stats[key]))) throw new Error('缺少实时合计');
+        // Hydro 5.1.5 compares score and time for ties in the ACM renderer.
+        if (live.rule === 'acm') stats.score = stats.accept;
+        return { ...s, display: undefined, journal, ...stats };
+    }).sort((a, b) => {
+        for (const [key, direction] of order) {
+            const delta = (a[key] - b[key]) * direction;
+            if (delta) return delta;
+        }
+        return a.uid - b.uid;
+    });
+    return { live, ordered };
+}
+
 // A missing display can still leave a cached total or rank on the status.
 export function currentProjection(stored: any, expected: any) {
     for (const key of ['accept', 'time', 'score']) {
@@ -185,10 +212,17 @@ export function projectBoard(d: any, access: Pick<Access, 'uid' | 'team' | 'lock
             }
             if (tdoc.rule === 'homework' && ((!submitted && rows[0][j]?.type === 'total_score')
                 || (c.type === 'record' && !c.raw))) return { type: c.type, value: missing };
+            // H:MM discards seconds. Preserve the elapsed time of visible
+            // submissions before removing IDs, never a pending submission.
+            const timed = tdoc.rule === 'homework' || (tdoc.rule === 'acm' && c.score === 100);
+            const seconds = timed && c.type === 'record' && c.raw?.getTimestamp && tdoc.beginAt
+                ? Math.floor((+c.raw.getTimestamp() - +tdoc.beginAt) / 1000) : undefined;
             if (access.locked && (c.type === 'record' || c.type === 'records')) {
-                return { type: 'record', value: scoreText(c.value), score: c.score };
+                return { type: 'record', value: scoreText(c.value), score: c.score, seconds };
             }
-            if (!access.privateInfo && uid !== access.uid && uid !== access.team) {
+            const anonymous = !access.privateInfo && uid !== access.uid && uid !== access.team;
+            if (seconds !== undefined) return { ...c, raw: anonymous ? undefined : c.raw, seconds };
+            if (anonymous) {
                 // Record detail pages contain a profile link. Keep the result,
                 // including paired corrections, without exposing its lookup ID.
                 if (c.type === 'record') return { ...c, raw: undefined };
@@ -200,19 +234,66 @@ export function projectBoard(d: any, access: Pick<Access, 'uid' | 'team' | 'lock
     return { ...d, rows: projected, udict: people, groups, withheld: false };
 }
 
+function secondsFromClock(clock?: string) {
+    if (!clock || !/^\d+:\d\d(?::\d\d)?$/.test(clock)) return '';
+    const [hours, minutes, seconds = 0] = clock.split(':').map(Number);
+    return String(hours * 3600 + minutes * 60 + seconds);
+}
+
+function homeworkValues(cell: ScoreboardRow[number] & { seconds?: number }) {
+    const [scores, clock] = scoreText(cell.value).split('\n');
+    if (scores === '未提交' || scores === '未分配') return [scores, scores, ''];
+    const [adjusted, original] = scores.split(/\s*\/\s*/);
+    const seconds = cell.seconds ?? secondsFromClock(clock);
+    return [adjusted, String(cell.score ?? original ?? adjusted), String(seconds)];
+}
+
 export function exportCells(rows: ScoreboardRow[], teacher?: {
     udict: Record<number, Participant & { school?: string; mail?: string }>;
     groups?: { name: string; uids: number[] }[];
-}) {
+}, context?: { rule: string; pdict: Record<number, { title?: string }> }) {
     // Expand only columns containing a paired result. Every row has the same
     // width, including participants who never attempted a correction.
     const paired = new Set<number>();
     for (const row of rows.slice(1)) row.forEach((cell, j) => {
         if (cell.type === 'records') paired.add(j);
     });
+    const homework = context?.rule === 'homework';
+    const columns = rows[0].map(header => {
+        const title = header.type === 'problem' ? context?.pdict?.[header.raw]?.title : '';
+        return [scoreText(header.value), title].filter(Boolean).join(' ');
+    });
     return rows.map((row, i) => row.flatMap((cell, j) => {
-        let values = [scoreText(cell.value)];
-        if (cell.type === 'user' && teacher) {
+        const kind = rows[0][j].type;
+        const title = columns[j];
+        const value = scoreText(cell.value);
+        let values = [i ? value : title];
+        if (homework && kind === 'total_score') {
+            if (!i) values = ['折后总分', '原始总分'];
+            else if (value === '未分配' || value === '未提交') values = [value, value];
+            else {
+                const total = row.reduce((sum, c, k) => {
+                    if (rows[0][k].type !== 'problem') return sum;
+                    const score = Number(homeworkValues(c)[1]);
+                    return sum + (Number.isFinite(score) ? score : 0);
+                }, 0);
+                values = [value, String(total)];
+            }
+        } else if (homework && kind === 'time') {
+            values = [!i ? '总用时（秒）' : Number.isFinite(cell.raw) ? String(cell.raw) : secondsFromClock(value)];
+        } else if (homework && kind === 'problem') {
+            values = !i ? [title + ' · 折后分', title + ' · 原始分', title + ' · 用时（秒）'] : homeworkValues(cell);
+        } else if (kind === 'solved') {
+            const [solved, clock] = value.split('\n');
+            values = !i ? ['通过题数', '总用时（含罚时，秒）'] : [solved, secondsFromClock(cell.hover || clock)];
+        } else if (context?.rule === 'acm' && kind === 'problem') {
+            const [result, clock] = value.split('\n');
+            const attempts = Number(/^[+-](\d+)/.exec(result)?.[1] || 0);
+            const elapsed = (cell as { seconds?: number }).seconds ?? secondsFromClock(clock);
+            values = !i ? [title + ' · 通过', title + ' · 用时（秒）', title + ' · 罚时（分钟）', title + ' · 待公布']
+                : [cell.score === 100 ? '1' : '0', String(elapsed), String(attempts * 20),
+                    /待公布 (\d+)/.exec(result)?.[1] || '0'];
+        } else if (cell.type === 'user' && teacher) {
             if (!i) values.push('邮箱', '学校', '姓名', '学号', '分组');
             else {
                 const person = teacher.udict[cell.raw] || {};

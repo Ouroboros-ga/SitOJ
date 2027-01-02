@@ -1,7 +1,7 @@
-import { ContestModel, ContestScoreboardHiddenError, type Context, type Handler, ObjectId, PERM, SystemModel, Types, UserModel, ValidationError } from 'hydrooj';
+import { ContestModel, ContestScoreboardHiddenError, type Context, type Handler, ObjectId, PERM, SystemModel, Types, UserFacingError, UserModel, ValidationError } from 'hydrooj';
 import {
     boardCsv, boardIdentity, boardPolicy, boardRows, boardVersion, clarificationAccess, containsLateRecord, currentProjection, detachBoard,
-    exportCells, hasFrozenProjection, projectBoard, scoreText, secondaryTemplate, validJuryReply, weightedScore,
+    exportCells, hasFrozenProjection, liveStatuses, projectBoard, scoreText, secondaryTemplate, validJuryReply, weightedScore,
 } from './secondary-core';
 import { verdict } from './verdict';
 
@@ -27,6 +27,34 @@ export function guardEventForms(ctx: Context) {
     });
 }
 
+async function replayBoard(h: Handler, t: any, body: any, privateInfo: boolean) {
+    if (!['acm', 'oi', 'ioi', 'strictioi', 'ledo', 'homework'].includes(t.rule)) throw new Error();
+    const rule = ContestModel.RULES[t.rule];
+    const statuses = await ContestModel.getMultiStatus(h.domain._id, { docId: t.docId }).toArray();
+    const { live, ordered } = liveStatuses(t, statuses, rule);
+    // Hydro db.ranked consumes only toArray(). Feed the sorted in-memory
+    // snapshot to the native renderer, retaining team and correction handling.
+    const cursor = { toArray: async () => ordered } as Parameters<typeof rule.scoreboard>[4];
+    const [rows, udict] = await rule.scoreboard({ isExport: false, showDisplayName: privateInfo },
+        h.translate.bind(h), live, body.pdict, cursor);
+    if (rows.length !== ordered.length + 1) throw new Error();
+    if (t.rule === 'acm') {
+        // The native first-accept lookup filters on the frozen accept count.
+        // Rebuild the highlight using only the just-replayed cells instead.
+        for (const [j, header] of rows[0].entries()) {
+            if (header.type !== 'problem') continue;
+            const accepted = rows.slice(1).map(row => row[j]).filter(c => c.score === 100 && c.raw);
+            const first = accepted.reduce((min, c) => Math.min(min, +c.raw.getTimestamp()), Infinity);
+            for (const cell of accepted) {
+                cell.style = +cell.raw.getTimestamp() === first ? 'background-color: rgb(217, 240, 199);' : undefined;
+            }
+        }
+    }
+    body.tdoc = t;
+    body.rows = rows;
+    body.udict = udict;
+}
+
 // These hooks run outside the optional template switch, including classic,
 // legacy, JSON, PJAX, and all view routes shared with homework.
 function installBoardProtection(ctx: Context) {
@@ -48,6 +76,7 @@ function installBoardProtection(ctx: Context) {
     });
     ctx.on('handler/after/ContestScoreboard#get', async (h: Handler) => {
         const raw = detachBoard(h.response);
+        let replaying = false;
         try {
             const state = requests.get(h);
             const t = (h as Handler & { tdoc: any }).tdoc;
@@ -56,6 +85,12 @@ function installBoardProtection(ctx: Context) {
                 || state.frozen !== ContestModel.isLocked(current)
                 || !ContestModel.canShowScoreboard.call(h, current)) throw new Error();
             const { policy } = state;
+            if (policy.realtime && !ContestModel.canViewHiddenScoreboard.call(h, current)) throw new Error();
+            if (policy.realtime && state.frozen) {
+                replaying = true;
+                await replayBoard(h, current, raw.body, policy.privateInfo);
+                replaying = false;
+            }
             if (policy.view !== 'default' && !policy.projectDownload) {
                 // Only an unfrozen, private-info-authorized native download reaches here.
                 Object.assign(h.response, raw);
@@ -94,7 +129,8 @@ function installBoardProtection(ctx: Context) {
                 const roster = policy.privateInfo && t.rule === 'homework'
                     && (h.user.hasPerm(PERM.PERM_EDIT_HOMEWORK) || h.user.own(t, PERM.PERM_EDIT_HOMEWORK_SELF));
                 const groups = roster ? await UserModel.listGroup(h.domain._id) : d.groups;
-                const rows = exportCells(d.rows, policy.privateInfo ? { udict: d.udict, groups } : undefined);
+                const rows = exportCells(d.rows, policy.privateInfo ? { udict: d.udict, groups } : undefined,
+                    { rule: t.rule, pdict: d.pdict });
                 const file = policy.view === 'csv' ? boardCsv(rows)
                     : await h.renderHTML('contest_scoreboard_download_html.html', { rows, tdoc: t });
                 h.binary(file, t.title + '.' + policy.view);
@@ -120,6 +156,11 @@ function installBoardProtection(ctx: Context) {
             Object.assign(h.response, { ...raw, body: d, pjax: modern ? 'partials/sj_scoreboard.html' : raw.pjax });
         } catch {
             detachBoard(h.response);
+            if (replaying) {
+                const error = new UserFacingError();
+                error.msg = () => '暂时无法核对实时成绩，已暂停展示和导出。请关闭实时视图或稍后重试。';
+                throw error;
+            }
             throw new ContestScoreboardHiddenError(h.args.tid);
         }
     });

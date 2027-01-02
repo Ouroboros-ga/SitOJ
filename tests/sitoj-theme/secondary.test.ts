@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { boardPolicy, boardVersion, projectBoard, detachBoard, boardCsv, currentProjection, exportCells, validJuryReply, weightedScore, boardRows, clarificationAccess, containsLateRecord, discussionAccess, hasFrozenProjection, scoreText, secondaryTemplate } from '../../src/sitoj-theme/lib/secondary-core.ts';
+import { liveStatuses, boardPolicy, boardVersion, projectBoard, detachBoard, boardCsv, currentProjection, exportCells, validJuryReply, weightedScore, boardRows, clarificationAccess, containsLateRecord, discussionAccess, hasFrozenProjection, scoreText, secondaryTemplate } from '../../src/sitoj-theme/lib/secondary-core.ts';
 
 const root = 'src/sitoj-theme/';
 const read = (file: string) => readFileSync(root + file, 'utf8');
@@ -181,4 +181,47 @@ test('no public UID attributes or profile navigation and separate correction col
         [{ type: 'record', value: '77' }, { type: 'record', value: '25' }],
     ] as any).map(row => row.map(c => c.value));
     assert.deepEqual(values, [['A · 正式成绩', 'A · 赛后补题', 'B'], ['40', '100', '0'], ['77', '', '25']]);
+});
+test('assignment exports retain titles and separate raw, adjusted and elapsed values including zero', () => {
+    const tdoc = { docId: 't', rule: 'homework', beginAt: new Date(0) };
+    const pdict = { 11: { title: '区间最值' }, 22: { title: '字符串' } };
+    const header = [{ type: 'user', value: '成员' }, { type: 'total_score', value: '得分' }, { type: 'time', value: '时间' },
+        { type: 'problem', raw: 11, value: 'A' }, { type: 'problem', raw: 22, value: 'B' }];
+    const rid = (seconds: number) => ({ getTimestamp: () => new Date(seconds * 1000) });
+    const data = projectBoard({ tdoc, pdict, udict: { 9: { uname: '20261000001' } }, rows: [header, [
+        { type: 'user', raw: 9 }, { type: 'string', value: '65' }, { type: 'time', raw: 126, value: '0:02' },
+        { type: 'record', value: '65 / 80\n0:01', raw: rid(61), score: 80 },
+        { type: 'record', value: '0\n0:01', raw: rid(65), score: 0 },
+    ]] }, access);
+    const exported = exportCells(data.rows, undefined, { rule: tdoc.rule, pdict });
+    assert.deepEqual(exported[0].slice(1).map(c => c.value), ['折后总分', '原始总分', '总用时（秒）',
+        'A 区间最值 · 折后分', 'A 区间最值 · 原始分', 'A 区间最值 · 用时（秒）',
+        'B 字符串 · 折后分', 'B 字符串 · 原始分', 'B 字符串 · 用时（秒）']);
+    assert.deepEqual(exported[1].slice(1).map(c => Number(c.value)), [65, 80, 126, 65, 80, 61, 0, 0, 65]);
+    const csv = boardCsv(exported);
+    assert.equal(csv.split('\n').length, 2);
+    assert.doesNotMatch(csv, /20261000001|65 \/ 80/);
+});
+test('realtime OI replays journals chronologically and sorts recomputed scores without mutating cached data', () => {
+    const event = { rule: 'oi', lockAt: new Date(20) };
+    const entry = (time: number, score: number) => ({ score, rid: { getTimestamp: () => new Date(time) } });
+    const cached = [{ uid: 2, score: 50, journal: [entry(5, 50)] },
+        { uid: 1, score: 0, journal: [entry(30, 95), entry(10, 0)] }];
+    const { ordered } = liveStatuses(event, cached, {
+        statusSort: { score: -1 }, stat: (t, entries) => ({ score: entries.at(-1).score }),
+    });
+    assert.deepEqual(ordered.map(s => s.score), [95, 50]);
+    assert.equal(cached[1].journal[0].score, 95);
+    assert.equal(event.lockAt.getTime(), 20);
+});
+test('ACM export keeps elapsed seconds that the minute-only display omits', () => {
+    const tdoc = { rule: 'acm', beginAt: new Date(0) };
+    const pdict = { 1: { title: '求和' } };
+    const data = projectBoard({ tdoc, pdict, udict: {}, rows: [
+        [{ type: 'solved', value: '通过\n用时' }, { type: 'problem', raw: 1, value: 'A' }],
+        [{ type: 'time', value: '1\n0:21', hover: '00:21:01' },
+            { type: 'record', value: '+1\n0:01', raw: { getTimestamp: () => new Date(61000) }, score: 100 }],
+    ] }, access);
+    const output = exportCells(data.rows, undefined, { rule: tdoc.rule, pdict });
+    assert.deepEqual(output[1].map(c => c.value), ['1', '1261', '1', '61', '20', '0']);
 });
