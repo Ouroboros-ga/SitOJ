@@ -41,7 +41,7 @@ before(async () => {
     app.plugin(hydro.SettingModel.SettingModelService);
     await new Promise(resolve => app.inject(['setting', 'model:setting'], () => { resolve(); }));
     const ctx = {
-        Connection() {},
+        Connection(name, path, Handler) { routes.set(path, { name, Handler }); },
         db, on: app.on.bind(app), injectUI() {}, inject() {},
         Route(name, path, Handler) { routes.set(path, { name, Handler }); },
     };

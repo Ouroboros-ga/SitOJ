@@ -165,7 +165,11 @@ test('B · 同一条历史评测仅在团队共享开启且双方都在队时向
         await event('handler/after/RecordDetail#get', h);
         assert.equal(h.response.template, 'sitoj_record.html');
         assert.equal(h.UiContext.sit.recordDetail.wsUrl, '/d/alpha/record-detail-conn?rid=' + rid);
-        return h.response.body.sitojRecord;
+        const record = h.response.body.sitojRecord;
+        const html = render(h);
+        assert.match(html, /100 分/);
+        assert.equal(html.includes('int secret;'), Boolean(record.rawCode));
+        return record;
     }
     assert.equal((await detail(uid)).rawCode, 'int secret;');
     assert.equal((await detail(peer)).rawCode, '');
@@ -238,6 +242,14 @@ test('B · 原生新增题目的 Markdown、附件与两组样例在首屏双栏
     assert.match(html, /<textarea[^>]+name="code"/);
     assert.match(html, /运行全部样例/);
     assert.equal((await problemPage(pid, { classic: '1' })).response.template, 'problem_detail.html');
+    const zh = { name: 'zh.md', lang: 'zh', content: '中文版题面' };
+    const en = { name: 'en.md', lang: 'en', content: 'Sum two integers' };
+    await api.ProblemModel.setStatements('alpha', pid, [zh, en]);
+    const english = render(await problemPage(pid, { lang: 'en' }));
+    assert.match(english, /Sum two integers/);
+    assert.doesNotMatch(english, /中文版题面/);
+    await api.ProblemModel.setStatements('alpha', pid, [zh, { ...zh, name: 'details.md', content: '附录' }]);
+    assert.equal((await problemPage(pid)).response.template, 'problem_detail.html');
     for (const ext of ['pdf', 'html']) {
         await api.ProblemModel.setStatements('alpha', pid, [{ name: 'zh.' + ext, lang: 'zh', file: 'task.' + ext }]);
         assert.equal((await problemPage(pid)).response.template, 'problem_detail.html');
@@ -246,9 +258,11 @@ test('B · 原生新增题目的 Markdown、附件与两组样例在首屏双栏
 
 const { browserPage } = require('./browser.cjs');
 test('B · 试运行请求 Hydro 原始记录推送，轮询仍排队时即可由 WebSocket 得到逐行差异', async t => {
-    const h = await problemPage(await sampleProblem());
+    const pid = await sampleProblem();
+    const h = await problemPage(pid);
     const page = await browserPage(t, h);
-    const rid = String(new api.ObjectId());
+    const record = await api.RecordModel.add('alpha', pid, 2, 'c', 'int main(){}', false, { type: 'pretest', input: ['1 2'] });
+    const rid = String(record);
     const url = '/d/alpha/record/' + rid;
     await page.route('**/submit', route => route.fulfill({ json: { rid, url } }));
     await page.route('**/record/*', route => route.fulfill({ json: { rdoc: { _id: rid, status: 0 } } }));
@@ -262,7 +276,11 @@ test('B · 试运行请求 Hydro 原始记录推送，轮询仍排队时即可�
     // RecordDetailConnectionHandler defaults to HTML fragments unless noTemplate is enabled.
     assert.equal(api.Types.Boolean[0](link.searchParams.get('noTemplate')), true);
     assert.equal(await page.isDisabled('[data-run-all]'), true);
-    ws.send(JSON.stringify({ rdoc: { _id: rid, status: 1, testCases: [{ status: 1, message: '4' }] } }));
+    await api.RecordModel.update('alpha', record, { status: 1, testCases: [{ status: 1, message: '4' }] });
+    const connection = await request('/record-detail-conn', { query: Object.fromEntries(link.searchParams) });
+    connection.conn = { send: payload => ws.send(payload) };
+    await connection.prepare(connection.args);
+    t.after(() => clearTimeout(connection.disconnectTimeout));
     const row = page.locator('[data-results] tbody tr').first();
     await row.waitFor();
     assert.deepEqual(await row.locator('td').allTextContents(), ['1', '3', '4']);
@@ -672,10 +690,13 @@ test('E · 同场可回复答疑，跨赛回复或非字符串操作在写入前
         });
         await h.__prepare(h.args);
         await event('handler/before-operation/ContestClarification', h);
+        await h.postClarification(h.args);
     }
     await assert.rejects(reply(second, 'clarification'), api.ValidationError);
     await assert.rejects(reply(first, ['clarification']), api.ValidationError);
+    assert.equal((await contests.getClarification('alpha', did)).reply?.length || 0, 0);
     await reply(first, 'clarification');
+    assert.deepEqual((await contests.getClarification('alpha', did)).reply.map(r => r.content), ['已核对']);
 });
 
 const basicConfig = 'time: 1000ms\nmemory: 256m\nchecker_type: default\n';
