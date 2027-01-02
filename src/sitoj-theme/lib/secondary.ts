@@ -76,10 +76,15 @@ function installBoardProtection(ctx: Context) {
                     if (!currentProjection(status, expected)) { fresh = false; break; }
                 }
             }
-            const mask = boardIdentity(h.domain._id, t.docId, SystemModel.get('session.keys')?.[0]);
+            const keys = SystemModel.get('session.keys');
+            const mask = boardIdentity(h.domain._id, t.docId, Array.isArray(keys) ? keys[0] : keys);
             const team = (h as Handler & { team?: number }).team;
             const d = projectBoard(raw.body, { ...policy, uid: h.user._id, team }, assigned, fresh, mask);
             d.boardKey = mask(h.user._id);
+            if (!policy.privateInfo) {
+                if (d.tsdoc?.members) d.tsdoc = { ...d.tsdoc, members: d.tsdoc.members.map(mask) };
+                if (d.tdoc.assign) d.tdoc = { ...d.tdoc, assign: d.tdoc.assign.filter(name => !/^\d+$/.test(name)) };
+            }
             d.boardRealtime = policy.realtime;
             d.boardLocked = policy.locked;
             if (policy.projectDownload) {
@@ -95,6 +100,12 @@ function installBoardProtection(ctx: Context) {
                     .filter(([id]) => ['default', 'csv', 'html'].includes(id)));
             }
             const modern = h.request.query.classic !== '1' && !h.session.legacy;
+            // The upstream classic header hardcodes Ghost and drops realtime.
+            // Keep the native table and page scripts, with the same checked export links.
+            if (!modern && (policy.restricted || policy.realtime)) {
+                scoreboard(h, d);
+                raw.template = 'sitoj_scoreboard_classic.html';
+            }
             if (!modern && !policy.privateInfo) {
                 // Native user cells always render a profile link, even for an alias.
                 d.rows = d.rows.map((row, i) => i ? row.map(cell => cell.type === 'user'

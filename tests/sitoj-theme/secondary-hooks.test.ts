@@ -167,3 +167,25 @@ test('realtime manager links carry the checked flag and frozen boards exclude Gh
     denied.args.realtime = '1';
     await assert.rejects(before(denied));
 });
+test('public participant identifiers are opaque in rows, team lists, filters and classic links', async () => {
+    for (const channel of ['pjax', 'classic', 'json']) {
+        const h = request(channel, 'default', false);
+        await before(h);
+        nativeResponse(h);
+        const uid = 991827364;
+        h.response.body.rows[1][0].raw = uid;
+        Object.assign(h.response.body, {
+            udict: { [uid]: { uname: 'hidden', teamMembers: [uid] } },
+            groups: [{ name: '小组', uids: [uid] }, { name: String(uid), uids: [uid] }],
+            tsdoc: { members: [uid] },
+            availableViews: { csv: 'csv', html: 'html', ghost: 'ghost' },
+        });
+        await after(h);
+        const d = h.response.body;
+        assert.doesNotMatch(JSON.stringify(d), /991827364|hidden|ghost/);
+        if (channel === 'classic') {
+            assert.equal(d.rows[1][0].type, 'string');
+            assert.equal(h.response.template, 'sitoj_scoreboard_classic.html');
+        } else assert.equal(d.rows[1][0].raw, d.groups[0].uids[0]);
+    }
+});
