@@ -156,6 +156,7 @@ test('weighted aggregate respects Ledo penalties and Strict IOI best subtasks', 
     assert.equal(weightedScore('ledo', 50, { penaltyScore: 72 }, { score: 80 }), 36);
     assert.equal(weightedScore('strictioi', 120, { score: 90 }, { score: 20 }), 108);
     assert.equal(weightedScore('strictioi', 100, { score: 80 }, {}), undefined);
+    for (const rule of ['strictioi', 'ledo']) assert.equal(weightedScore(rule, 120, {}, { score: 20 }), undefined);
 });
 test('automatic refresh uses the protected fragment and restores filtering and stars', () => {
     assert.match(read('templates/partials/sj_scoreboard.html'), /data-fragment-id="scoreboard"/);

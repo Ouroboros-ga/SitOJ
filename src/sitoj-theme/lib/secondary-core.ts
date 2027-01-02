@@ -98,6 +98,7 @@ export function weightedScore(rule: string, weight: number, aggregate: { score?:
     visible: { score?: number } | undefined) {
     if (visible?.score == null) return undefined;
     const score = rule === 'ledo' ? aggregate.penaltyScore : aggregate.score;
+    if (score == null && (rule === 'ledo' || rule === 'strictioi')) return undefined;
     return ((score ?? visible.score) * (weight || 100)) / 100;
 }
 

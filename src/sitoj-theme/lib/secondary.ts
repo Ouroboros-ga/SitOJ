@@ -141,10 +141,11 @@ async function problemList(h: Handler) {
     d.tasks = t.pids.map(pid => {
         const status = psdict?.[pid];
         const visible = canViewRecord && status?.rid && d.rdict[status.rid];
+        const verdictCode = t.rule === 'strictioi' && visible?.status != null ? status.status : visible?.status;
         const correction = canViewRecord && d.correction?.[pid];
         return {
-            pid, title: pdict[pid]?.title, accepted: visible?.status === 1,
-            state: !status?.rid ? '未尝试' : visible?.status != null ? verdict(visible.status) : '已提交',
+            pid, title: pdict[pid]?.title, accepted: verdictCode === 1,
+            state: !status?.rid ? '未尝试' : verdictCode != null ? verdict(verdictCode) : '已提交',
             max: d.showScore ? t.score?.[pid] ?? 100 : undefined,
             score: canViewRecord && status?.rid ? weightedScore(t.rule, t.score?.[pid], status, visible) : undefined,
             rid: visible?._id, correction: correction?.rid,
