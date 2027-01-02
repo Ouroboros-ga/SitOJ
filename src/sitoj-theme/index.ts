@@ -2,19 +2,22 @@ import { join } from 'node:path';
 import {
     ContestModel, DomainModel, Handler, PERM, PRIV, ProblemModel, SettingModel, STATUS, UserModel, moment, type Context,
 } from 'hydrooj';
-import { activity, leaderboard, memberships, refreshBoards, tasks } from './lib/dashboard';
+import { activity, invalidateDomainBoards, leaderboard, memberships, refreshBoards, tasks } from './lib/dashboard';
 import { installStylesheet } from './lib/stylesheet';
-import { canReviewCode, installSharing, scopeFor } from './lib/sharing';
+import { installSharing, scopeFor } from './lib/sharing';
 import { pageFrame, teaches } from './lib/frame';
 import { publishingPage } from './lib/publishing';
 import { authoringPage, StatementPreviewHandler } from './lib/author';
-import { readableRecords, recordsPage } from './lib/records';
+import { readableRecords, recordDetailPage, recordsPage } from './lib/records';
 import { memberPage } from './lib/members';
-import { accountPage } from './lib/account';
+import { accountPage, installAccountEnhancements } from './lib/account';
 import { publicProfile, statisticsPage } from './lib/details';
-import { libraryPage } from './lib/library';
+import { invalidateLibraryTagCache, libraryPage } from './lib/library';
+import { parseDifficultyFilter } from './lib/library-core';
 import { collection } from './lib/collections';
-import { courseWork, eventPage, eventState, localDate, trainingPage, trainingEditor } from './lib/learning';
+import { crossTeamCollection, eventPage, eventState, localDate, trainingPage, trainingEditor } from './lib/learning';
+import { buildEditorContext, problemPage } from './lib/problem';
+import { enhanceHomeDomainPage, installTeamJoin } from './lib/teams';
 
 export const name = 'sitoj-theme';
 
@@ -113,47 +116,6 @@ class TeachingHandler extends Handler {
     }
 }
 
-function editor(h: Handler) {
-    const { pdoc, tdoc, mode, psdoc } = h.response.body;
-    const config = pdoc?.config;
-    if (!h.user.hasPerm(PERM.PERM_SUBMIT_PROBLEM) || !['normal', 'contest', 'correction'].includes(mode)
-        || !Array.isArray(config?.langs) || ['objective', 'submit_answer'].includes(config.type)) return;
-    const langs = (config.langs as string[]).filter(id => SettingModel.langs[id] && !SettingModel.langs[id].disabled
-        && !SettingModel.langs[id].isBinary).map(id => ({ id, label: SettingModel.langs[id].display || id }));
-    if (!langs.length) return;
-    const pid = pdoc.docId;
-    const query = mode === 'contest' ? { tid: tdoc.docId } : {};
-    const scope = scopeFor(h, mode === 'contest' ? tdoc : undefined);
-    const plan = String(h.request.query.plan || '');
-    const chapter = Number(h.request.query.chapter);
-    const hw = tdoc?.rule === 'homework';
-    const link = tdoc ? h.url(hw ? 'homework_detail' : 'contest_problemlist', { tid: tdoc.docId })
-        : /^[a-f\d]{24}$/i.test(plan) ? h.url('training_detail', { tid: plan,
-            ...(Number.isSafeInteger(chapter) && chapter > 0 ? { anchor: 'node-' + chapter } : {}) }) : '';
-    const canSee = !tdoc || mode === 'correction' || (ContestModel.canShowSelfRecord.call(h, tdoc)
-        && ContestModel.canShowScoreboard.call(h, tdoc));
-    const canShare = h.user.hasPerm(PERM.PERM_VIEW_RECORD) && canSee
-        && (scope.open || canReviewCode(h, mode === 'contest' ? tdoc : undefined));
-    const canRead = !tdoc && (h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION)
-        || (h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION_ACCEPT) && psdoc?.status === STATUS.STATUS_ACCEPTED));
-    return {
-        pid, langs, lang: h.user.codeLang, scope: scope.label, pretest: ['default', 'remote_judge'].includes(config.type),
-        origin: link || h.url('problem_main'), originLabel: tdoc ? hw ? '作业' : '比赛' : link ? '题单' : '题库',
-        source: mode === 'correction' ? '赛后补题' : tdoc?.title || (h.domain._id === 'system' ? '公开练习' : h.domain.name),
-        draftScope: String(tdoc?.docId || (link && plan) || ''),
-        solution: canRead ? h.url('problem_solution', { pid }) : '',
-        discussion: !tdoc && h.user.hasPerm(PERM.PERM_VIEW_DISCUSSION)
-            ? h.url('discussion_node', { type: 'problem', name: pid }) : '',
-        history: tdoc && mode === 'correction' && ContestModel.canShowScoreboard.call(h, tdoc)
-            && ContestModel.canShowSelfRecord.call(h, tdoc)
-            ? h.url('record_main', { query: { pid, tid: tdoc.docId,
-                ...(scopeFor(h, tdoc).open || canReviewCode(h, tdoc) ? {} : { uidOrName: h.user._id }) } }) : '',
-        post: h.url('problem_submit', { pid, query }),
-        mine: canSee ? h.url('record_main', { query: { ...query, pid, uidOrName: h.user._id } }) : '',
-        peers: canShare ? h.url('record_main', { query: { ...query, pid } }) : '',
-    };
-}
-
 function announcement(h: Handler) {
     const columns = h.response.body.contents || [];
     return columns.some(c => c.sections?.some(([key]) => key === 'bulletin')) ? h.domain.bulletin : '';
@@ -161,9 +123,9 @@ function announcement(h: Handler) {
 
 async function startingPoints(h: Handler) {
     if (!h.user.hasPerm(PERM.PERM_VIEW_PROBLEM)) return [];
-    const tasks = await ProblemModel.getMulti(h.domain._id, { hidden: { $ne: true } },
+    const items = await ProblemModel.getMulti(h.domain._id, { hidden: { $ne: true } },
         ['pid', 'docId', 'title', 'difficulty']).sort({ difficulty: 1, docId: 1 }).limit(5).toArray();
-    return tasks.map(p => ({
+    return items.map(p => ({
         pid: p.pid || p.docId, title: p.title, href: h.url('problem_detail', { pid: p.pid || p.docId }),
     }));
 }
@@ -213,12 +175,28 @@ async function portal(h: Handler, mode: 'home' | 'profile' | 'ranking') {
 export async function apply(ctx: Context) {
     installStylesheet(ctx, join(__dirname, 'frontend'));
     installSharing(ctx);
+    installAccountEnhancements(ctx);
+    installTeamJoin(ctx);
+
     ctx.on('handler/after/RecordList#get', async (h: Handler) => {
         if (h.request.json && h.request.query.sitojHistory === '1' && Array.isArray(h.response.body?.rdocs)) {
             h.response.body.readable = await readableRecords(h);
         }
     });
     ctx.on('record/change', refreshBoards);
+
+    // 题目新增/修改/导入/删除后失效当前域的题库标签与排行榜缓存
+    const invalidateDomain = (h: Handler) => {
+        const domainId = h?.domain?._id;
+        invalidateLibraryTagCache(domainId);
+        invalidateDomainBoards(domainId);
+    };
+    ctx.on('handler/after/ProblemCreate#post', invalidateDomain);
+    ctx.on('handler/after/ProblemEdit#post', invalidateDomain);
+    ctx.on('handler/after/ProblemImport#post', invalidateDomain);
+    ctx.on('handler/after/ProblemDetail#post', invalidateDomain);
+    ctx.on('handler/after/ProblemMain#post', invalidateDomain);
+
     ctx.Route('sitoj_teaching', '/teaching', TeachingHandler);
     ctx.Route('sitoj_preview', '/problem/preview-statement', StatementPreviewHandler);
     ctx.injectUI('DomainManage', 'sitoj_sharing', { family: 'SitOJ Tools', icon: 'setting' }, PERM.PERM_EDIT_DOMAIN);
@@ -228,8 +206,9 @@ export async function apply(ctx: Context) {
             query.$and ||= [];
             query.$and.push({ tag: topic.trim().slice(0, 100) });
         }
-        if (typeof level === 'string' && /^(?:[0-9]|10)$/.test(level)) {
-            query.difficulty = +level || { $in: [0, undefined] };
+        const diffCondition = parseDifficultyFilter(level);
+        if (diffCondition !== null) {
+            query.difficulty = diffCondition;
         }
         if (typeof keyword === 'string' && keyword.trim()) {
             // Apply the title filter before pagination, including when Hydro's
@@ -269,7 +248,9 @@ export async function apply(ctx: Context) {
             if (page === 'main.html') await welcome(h);
             if (page === 'user_detail.html') publicProfile(h);
             if (page === 'problem_statistics.html') statisticsPage(h);
-            if (page === 'problem_main.html') libraryPage(h);
+            if (page === 'problem_main.html') await libraryPage(h);
+            if (page === 'problem_detail.html') problemPage(h);
+            if (page === 'record_detail.html') recordDetailPage(h);
             if (page === 'training_main.html') await collection(h, 'training');
             if (page === 'contest_main.html') await collection(h, 'contest');
             if (page === 'homework_main.html') await collection(h, 'homework');
@@ -294,7 +275,7 @@ export async function apply(ctx: Context) {
                 assign: h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK)
                     ? h.url('homework_create', { query: { sitoj_pids: problem.docId } }) : '',
             } : undefined,
-            editor: page === 'problem_detail.html' ? editor(h) : undefined,
+            editor: page === 'problem_detail.html' ? buildEditorContext(h) : undefined,
             scope: page === 'record_detail.html' && h.response.body?.rdoc &&
                 (h.response.body.rdoc.contest && !h.response.body.tdoc
                     ? '仅本人可见' : scopeFor(h, h.response.body.tdoc).label),
@@ -306,17 +287,32 @@ export async function apply(ctx: Context) {
             else if (page === 'user_detail.html') publicProfile(h);
             if (page === 'problem_statistics.html') statisticsPage(h);
             if (page === 'ranking.html') await portal(h, 'ranking');
-            if (page === 'training_main.html') await collection(h, 'training');
-            if (page === 'contest_main.html') await collection(h, 'contest');
+
+            const isCrossSystem = h.domain._id === 'system'
+                && !h.request.query.here
+                && !h.request.query.group
+                && h.request.query.manage !== '1';
+            if (page === 'training_main.html') {
+                if (isCrossSystem) await crossTeamCollection(h, 'training');
+                else await collection(h, 'training');
+            }
+            if (page === 'contest_main.html') {
+                if (isCrossSystem) await crossTeamCollection(h, 'contest');
+                else await collection(h, 'contest');
+            }
             if (page === 'homework_main.html') {
-                if (h.domain._id === 'system' && !h.request.query.here && !h.request.query.group) await courseWork(h);
+                if (isCrossSystem) await crossTeamCollection(h, 'homework');
                 else await collection(h, 'homework');
             }
+
             if (page === 'training_detail.html') await trainingPage(h);
             if (page === 'training_edit.html') await trainingEditor(h);
-            if (page === 'problem_main.html') libraryPage(h);
+            if (page === 'problem_main.html') await libraryPage(h);
+            if (page === 'problem_detail.html') problemPage(h);
             if (page === 'domain_user.html') await memberPage(h);
+            if (page === 'home_domain.html') await enhanceHomeDomainPage(h);
             if (page === 'record_main.html' && !h.request.query.fullStatus) await recordsPage(h);
+            if (page === 'record_detail.html') recordDetailPage(h);
             if (page === 'problem_edit.html') authoringPage(h);
             if (page === 'problem_import.html' && !h.response.body?.type) {
                 h.response.template = 'sitoj_import.html';

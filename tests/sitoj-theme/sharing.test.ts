@@ -26,6 +26,8 @@ const stub = `
     };
     export const ProblemModel = { canViewBy: p => !p.hidden };
     export const RecordModel = {};
+    export const SettingModel = { langs: {} };
+    export const moment = () => ({ tz: () => ({ format: () => '2026-12-26 12:00:00' }) });
 `;
 const registration = registerHooks({
     resolve(name, context, next) {
