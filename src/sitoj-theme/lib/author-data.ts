@@ -34,6 +34,9 @@ export function assertFileVersions(baseline: DataFile[], current: DataFile[], na
     const conflicts = [...new Set(names)].filter(name => {
         const a = old.get(name);
         const b = now.get(name);
+        if (a && b && !a.etag && !a.lastModified) {
+            throw new Error('无法确认测试文件版本：' + name + '。已保留本地草稿，请在原版高级配置中核对。');
+        }
         return a?.size !== b?.size || a?.etag !== b?.etag || a?.lastModified !== b?.lastModified;
     });
     if (conflicts.length) throw new Error('其他窗口已修改测试文件：' + conflicts.join('、') + '。已保留本地草稿，请另开页面核对后再保存。');

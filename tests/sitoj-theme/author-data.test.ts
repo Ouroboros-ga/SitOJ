@@ -185,6 +185,14 @@ test('same-length replacements block direct uploads, ZIP and deletes before any 
     assert.deepEqual(remaining, [initial.files[1]]);
 });
 
+test('size alone cannot authorize an overwrite, but an unchanged modification stamp can', () => {
+    const legacy = [{ name: '2.in', size: 3 }];
+    const stamped = [{ ...legacy[0], lastModified: '2026-01-01T12:30:00.123Z' }];
+    assert.throws(() => assertFileVersions(legacy, legacy, ['2.in']), /无法确认.*2\.in/);
+    assert.doesNotThrow(() => assertFileVersions(stamped, stamped, ['2.in']));
+    assert.doesNotThrow(() => assertFileVersions(legacy, legacy, []));
+});
+
 test('a change between preflight and upload or deletion still conflicts against the original baseline', async () => {
     for (const deleting of [false, true]) {
         let writes = 0;
