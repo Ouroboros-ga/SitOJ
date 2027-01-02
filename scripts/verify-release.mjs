@@ -515,6 +515,15 @@ function runCli(argv) {
             if (res.status !== 0) {
                 throw new Error(`单元测试退出码: ${res.status}`);
             }
+            // Hydro 的注册器需独立加载 TS，不能与单元测试的 ESM resolve hook 共用进程。
+            if (process.env.SITOJ_HYDRO_ACCEPTANCE === '1') {
+                const acceptance = spawnSync(process.execPath, [
+                    '--test', '--test-timeout=30000', 'tests/blackbox/acceptance.cjs',
+                ], { cwd: repoRoot, stdio: 'inherit' });
+                if (acceptance.error) throw acceptance.error;
+                if (acceptance.status !== 0) throw new Error(`Hydro 黑盒验收退出码: ${acceptance.status}`);
+                return { message: `已运行 ${relTests.length} 个单元测试文件及 Hydro 黑盒验收` };
+            }
             return { message: `已运行 ${relTests.length} 个测试文件` };
         });
     } else {

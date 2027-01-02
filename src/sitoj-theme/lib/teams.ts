@@ -120,7 +120,6 @@ export class QuickJoinTeamHandler extends Handler {
         const code = typeof body.code === 'string' ? body.code.trim() : '';
         const target = typeof body.target === 'string' ? body.target.trim() : '';
         const domains = await loadCandidateDomains();
-        const joinedDict = await DomainModel.getDictUserByDomainId(this.user._id);
 
         const fail = (message: string, candidates: DomainCandidate[] = [], status = 400) => {
             if (this.request.json) {
@@ -168,7 +167,9 @@ export class QuickJoinTeamHandler extends Handler {
             chosen = resolution.domain;
         }
 
-        const existingEntry = joinedDict && Object.hasOwn(joinedDict, chosen._id) ? joinedDict[chosen._id] : null;
+        // Hydro 的已加入团队字典会过滤 join: false，退队不应清除封禁。
+        const existingEntry = await DomainModel.getMultiUserInDomain(chosen._id, { uid: this.user._id })
+            .project({ role: 1, join: 1 }).next();
         if (isUserBannedInDomain(existingEntry)) {
             fail('当前账号已被该团队停用，请联系团队管理员。', [], 403);
             return;

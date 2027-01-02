@@ -145,7 +145,19 @@ export function problemPage(h: Handler): boolean {
     const preferredLang = typeof h.request.query.lang === 'string'
         ? h.request.query.lang
         : (h.user as { viewLang?: string }).viewLang;
-    const resolved = resolveProblemStatement(pdoc.content, preferredLang);
+    // Hydro 5.1.5 stores new statements separately and clears pdoc.content.
+    // Preserve native file tabs and non-Markdown renderers.
+    let content: unknown = pdoc.content;
+    if (Array.isArray(d.statements) && d.statements.length) {
+        const byLanguage = new Map<string, string>();
+        for (const entry of d.statements) {
+            if (!entry.lang || byLanguage.has(entry.lang) || entry.file
+                || !/\.md$/i.test(entry.name) || typeof entry.content !== 'string') return false;
+            byLanguage.set(entry.lang, entry.content);
+        }
+        content = Object.fromEntries(byLanguage);
+    }
+    const resolved = resolveProblemStatement(content, d.activeLang || preferredLang);
     if (resolved.fallbackToClassic) return false;
 
     const samples = extractSamples(resolved.markdown);
