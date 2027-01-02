@@ -9,7 +9,7 @@ async function browserPage(t, h, javaScriptEnabled = true) {
     page.setDefaultTimeout(3500);
     const html = render(h);
     await page.route('**/*', route => route.request().isNavigationRequest()
-        ? route.fulfill({ contentType: 'text/html', body: '<main class="main">' + html + '</main>' })
+        ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<main id="panel" class="main">' + html + '</main>' })
         : route.abort());
     page.socket = Promise.withResolvers();
     await page.routeWebSocket('**/record-detail-conn*', ws => page.socket.resolve(ws));

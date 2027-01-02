@@ -268,3 +268,190 @@ test('B · 试运行请求 Hydro 原始记录推送，轮询仍排队时即可�
     assert.deepEqual(await row.locator('td').allTextContents(), ['1', '3', '4']);
     assert.equal(await page.isEnabled('[data-run-all]'), true);
 });
+
+test('B · 批量试运行共享忙碌锁，RE、TLE、CE 不能因输出相同误判，空白差异单列', async t => {
+    const h = await problemPage(await sampleProblem());
+    const page = await browserPage(t, h);
+    const records = new Map();
+    let outcomes, release;
+    await page.route('**/submit', async route => {
+        const params = new URLSearchParams(route.request().postData());
+        const rid = String(new api.ObjectId());
+        const [status, message] = outcomes.shift();
+        records.set(rid, { _id: rid, status, testCases: [{ status, message }] });
+        if (release) await release.promise;
+        if (params.get('pretest') !== 'true') return route.abort();
+        await route.fulfill({ json: { rid, url: '/d/alpha/record/' + rid } });
+    });
+    await page.route('**/record/*', route => route.fulfill({ json: { rdoc: records.get(route.request().url().split('/').pop()) } }));
+    await page.fill('[name=code]', 'int main(){}');
+    const run = page.locator('[data-run-all]');
+    const output = page.locator('[data-results]');
+    outcomes = [[6, '3'], [3, '5']];
+    release = Promise.withResolvers();
+    await run.click();
+    for (const selector of ['button[name=pretest]', '[data-sj-send]', '[data-run-all]']) assert.ok(await page.isDisabled(selector));
+    release.resolve();
+    await output.getByText(/通过 0 \/ 2/).waitFor();
+    assert.match(await output.innerText(), /RE[\s\S]*TLE/);
+    outcomes = [[7, '3']];
+    await run.click();
+    await output.getByText(/编译错误 CE/).first().waitFor();
+    assert.match(await output.innerText(), /通过 0 \/ 2/);
+    outcomes = [[1, '3'], [1, '5 ']];
+    await run.click();
+    await output.getByText(/通过 1 \/ 2/).waitFor();
+    assert.match(await output.innerText(), /格式差异/);
+    assert.equal(await page.isEnabled('[data-sj-send]'), true);
+});
+
+const settings = '/domain/settings';
+test('C · 教师设置只显示一个当前入口，切班校验目标权限，拒绝高危角色并保留草稿', async () => {
+    const { UserModel: users, DomainModel: teams, PERM } = api;
+    const uid = await users.create('staff@example.org', 'staff', 'local-only');
+    await teams.addRole('alpha', 'manager', PERM.PERM_EDIT_DOMAIN | PERM.PERM_DEFAULT);
+    await teams.setUserRole('alpha', uid, 'manager', true);
+    await teams.setUserRole('beta', uid, 'default', true);
+    await teams.setUserRole('system', uid, 'root', true);
+    const h = await visit(settings, { uid, query: { tab: 'groups' } });
+    await event('handler/after', h);
+    const site = h.UiContext.sit;
+    assert.equal(site.faculty.filter(link => link.current).length, 1);
+    assert.equal(site.teamSwitch.system, '/domain/settings?tab=groups');
+    assert.match(site.teamSwitch.beta, /^\/d\/beta\/?$/);
+    await assert.rejects(visit(settings, { uid, domainId: 'beta' }), api.PermissionError);
+    assert.deepEqual(h.response.body.assignableRoles.map(r => r.id), ['default']);
+    const body = { operation: 'save_basic', name: '基础课', joinCode: 'ABC2027', joinMethod: '2', joinRole: 'manager' };
+    const invalid = (await visit(settings, { body })).response.body;
+    assert.ok(invalid.errorMessage);
+    assert.equal(invalid.basic.name, '基础课');
+    assert.equal(invalid.basic.joinCode, 'ABC2027');
+    assert.equal((await teams.get('alpha')).name, 'alpha');
+});
+
+test('C · 保存团队基础信息后，入队分组随改名和清空同步更新', async () => {
+    await api.DomainModel.add('class1', 2, '初始班', '');
+    const edit = async body => {
+        const h = await visit(settings, { domainId: 'class1', body });
+        assert.ok(h.response.redirect, h.response.body.errorMessage);
+    };
+    await edit({ operation: 'create_group', groupName: '一组', uids: ['2'] });
+    await edit({ operation: 'save_basic', name: '算法课', bulletin: '开课', joinCode: 'SIT2027',
+        joinRole: 'default', joinMethod: '2', joinGroup: '一组' });
+    const basic = (await visit(settings, { domainId: 'class1', query: { tab: 'basic' } })).response.body.basic;
+    assert.deepEqual([basic.name, basic.bulletin, basic.joinMethod, basic.joinCode, basic.joinGroup],
+        ['算法课', '开课', 2, 'SIT2027', '一组']);
+    await edit({ operation: 'rename_group', oldGroupName: '一组', newGroupName: '甲组' });
+    const read = async () => (await api.DomainModel.get('class1'))._join;
+    assert.equal((await read()).group, '甲组');
+    await edit({ operation: 'update_group_members', groupName: '甲组' });
+    assert.ok(!(await read()).group);
+    assert.equal((await read()).code, 'SIT2027');
+    assert.deepEqual(await api.UserModel.listGroup('class1'), []);
+});
+
+test('C · 同一分组并发添加两位成员均保留，普通管理员不能改负责人或已退队、停用的成员', async () => {
+    const { DomainModel: teams, UserModel: users, PERM } = api;
+    const team = 'inline';
+    await teams.add(team, 2, '成员管理', '');
+    await teams.addRole(team, 'admin', PERM.PERM_DEFAULT | PERM.PERM_EDIT_DOMAIN);
+    await teams.addRole(team, 'banned', 0n);
+    async function member(name, role) {
+        const uid = await users.create(name + '@example.org', name, 'local-only');
+        await teams.setUserRole(team, uid, role, true);
+        return uid;
+    }
+    const admin = await member('manager', 'admin');
+    const a = await member('rowA', 'default');
+    const b = await member('rowB', 'default');
+    await users.updateGroup(team, '实验组', [2]);
+    const update = (uid, displayName) => visit('/domain/member/inline-update', { domainId: team, uid: admin,
+        body: { uid: String(uid), displayName, groups: ['实验组'] }, json: true });
+    await Promise.all([update(a, '小林'), update(b, '小陈')]);
+    assert.deepEqual(new Set((await users.listGroup(team))[0].uids), new Set([2, a, b]));
+    const name = async uid => (await teams.getMultiUserInDomain(team, { uid }).next()).displayName;
+    assert.equal(await name(a), '小林');
+    await teams.setUserInDomain(team, a, { join: false });
+    await teams.setUserRole(team, b, 'banned');
+    for (const uid of [2, a, b]) {
+        assert.equal((await update(uid, '覆盖')).response.status, 400);
+        assert.notEqual(await name(uid), '覆盖');
+    }
+});
+
+test('C · 花名册下载含 BOM，预览及无系统权限执行不建号，确认后可按学号查到成员和组别', async () => {
+    const path = '/domain/roster-sync';
+    const { UserModel: users, DomainModel: teams, PRIV } = api;
+    const template = (await visit(path, { query: { template: '1' } })).response;
+    assert.match(template.disposition, /sitoj-roster-template.csv/);
+    assert.match(String(template.body), /^\uFEFF学号,姓名,分组,团队内显示名,初始密码/);
+    const csv = String(template.body).split('\r\n')[0] + '\nS3001,王同学,一班,A12-甲队,local-only';
+    const sync = async (uid, action) => (await visit(path, { uid, body: { action, csv } })).response.body;
+    const find = () => users.getByUname('system', 'S3001');
+    assert.ok((await sync(2, 'execute')).errorMessage);
+    assert.equal(await find(), null);
+    const uid = await users.create('registrar@example.org', 'registrar', 'local-only', undefined, undefined,
+        PRIV.PRIV_USER_PROFILE | PRIV.PRIV_EDIT_SYSTEM);
+    await teams.setUserRole('alpha', uid, 'root', true);
+    assert.equal((await sync(uid, 'preview')).plan.summary.toCreate, 1);
+    assert.equal(await find(), null);
+    assert.ok((await sync(uid, 'execute')).result);
+    const student = await find();
+    assert.equal(student.mail.toLowerCase(), 's3001@sitoj.local');
+    assert.equal((await teams.getDictUserByDomainId(student._id)).alpha.displayName, 'A12-甲队');
+    assert.deepEqual((await users.listGroup('alpha', undefined, ['一班']))[0].uids, [student._id]);
+    assert.equal((await sync(2, 'preview')).plan.summary.toSyncExisting, 1);
+});
+
+test('C · 三项成绩均分后合计 100%，混合 XCPC 和分数制时显示警示', async t => {
+    const domainId = 'grades';
+    await api.DomainModel.add(domainId, 2, '成绩单', '');
+    for (const rule of ['acm', 'oi', 'ioi']) {
+        await api.ContestModel.add(domainId, rule, '', 2, rule, start, end, [1], false, { assign: [] });
+    }
+    const h = await visit('/domain/grade-export', { domainId });
+    await event('handler/after', h);
+    const page = await browserPage(t, h);
+    for (const input of await page.locator('[name=tids]').all()) await input.check();
+    await page.getByText('均分权重').click();
+    const fields = await page.locator('[name^=weight_]').all();
+    assert.deepEqual((await Promise.all(fields.map(f => f.inputValue()))).sort(), ['0.33', '0.33', '0.34']);
+    assert.match(await page.innerText('#sitoj-weight-sum'), /100%/);
+    assert.ok(await page.isVisible('#sitoj-mixed-rule-warning'));
+    await page.uncheck('[data-rule=acm]');
+    assert.ok(await page.isHidden('#sitoj-mixed-rule-warning'));
+});
+
+const catalog = '/domain/publish/catalog';
+const resolve = '/domain/publish/resolve';
+test('D · 从本团队、总题库或题单选题，分页总数覆盖末页，未共享时禁止预览和引入', async () => {
+    const { DomainModel: teams, UserModel: users, ProblemModel: problems } = api;
+    const domainId = 'target';
+    const uid = await users.create('editor@example.org', 'editor', 'local-only');
+    await teams.add(domainId, uid, '课程', '');
+    await problems.add(domainId, '', '本团队题', '', uid);
+    for (let i = 1; i <= 21; i++) await problems.add('system', 'P' + i, '总题库' + i, '', 2, ['图论']);
+    const tid = await api.TrainingModel.add('system', '图论专项', '', 2,
+        [{ _id: 1, title: '图遍历', pids: [1], requireNids: [] }]);
+    const get = async query => (await visit(catalog, { domainId, uid, query })).response;
+    assert.equal((await get({})).body.pdocs[0].title, '本团队题');
+    assert.equal((await get({ source: 'alpha' })).status, 403);
+    const bank = (await get({ source: 'system', page: '2', topic: '图论' })).body;
+    assert.deepEqual([bank.total, bank.ppcount, bank.pdocs.length, bank.canImport], [21, 2, 1, false]);
+    const plan = (await get({ source: 'system', mode: 'trainings', tid: String(tid) })).body;
+    assert.equal(plan.chapters[0].entries[0].title, '总题库1');
+    assert.equal(plan.canImport, false);
+    const publish = async mode => (await visit(resolve, { domainId, uid,
+        body: { mode, hideImported: '1', items: [{ sourceDomainId: 'system', docId: 1 }] } })).response;
+    for (const mode of ['preview', 'commit']) assert.equal((await publish(mode)).status, 403);
+    await teams.edit('system', { share: domainId });
+    assert.equal((await get({ source: 'system' })).body.canImport, true);
+    assert.equal((await publish('preview')).body.items[0].title, '总题库1');
+    assert.equal(await problems.count(domainId, {}), 1);
+    assert.deepEqual((await publish('commit')).body.resolvedPids, [2]);
+    assert.deepEqual((await publish('commit')).body.resolvedPids, [2]);
+    assert.equal(await problems.count(domainId, {}), 2);
+    const copy = await problems.get(domainId, 2);
+    assert.equal(copy.hidden, true);
+    assert.deepEqual(copy.reference, { domainId: 'system', pid: 1 });
+});
