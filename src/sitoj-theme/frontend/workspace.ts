@@ -158,21 +158,29 @@ function enhanceServerWorkspace(site: Site, editor: Editor, shell: HTMLElement) 
 
     const codeEditor = mountCodeEditor(editorBox, code, lang, cursorEl, ceBanner);
 
+    const submitBtn = form.querySelector<HTMLButtonElement>('[data-sj-send]')!;
     const runAllBtn = form.querySelector<HTMLButtonElement>('[data-run-all]');
+    let workspaceBusy = false;
+    const busyLock = {
+        isBusy: () => workspaceBusy,
+        setBusy(value: boolean) {
+            workspaceBusy = value;
+            run.disabled = submitBtn.disabled = value;
+            if (runAllBtn) runAllBtn.disabled = value;
+            form.setAttribute('aria-busy', String(value));
+        },
+    };
+
     if (runAllBtn && samples.length >= 2) {
-        runAllBtn.onclick = async () => {
-            if (runAllBtn.disabled) return;
-            runAllBtn.disabled = true;
-            try {
-                await runAllSamples(form, samples, editor.wsBase, (diags) => codeEditor.setDiagnostics(diags));
-            } finally {
-                runAllBtn.disabled = false;
-            }
+        runAllBtn.onclick = () => {
+            if (busyLock.isBusy()) return;
+            void runAllSamples(form, samples, editor.wsBase, (diags) => codeEditor.setDiagnostics(diags), busyLock);
         };
     }
 
     submitCode(form, feedback, run, {
         wsBase: editor.wsBase,
+        busyLock,
         getExpectedOutput: () => (activeSampleIndex !== null && samples[activeSampleIndex] ? samples[activeSampleIndex].output : null),
         onDiagnostics: (diags) => codeEditor.setDiagnostics(diags),
     });

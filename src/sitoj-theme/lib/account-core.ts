@@ -45,6 +45,17 @@ function asRaw(value: unknown): string {
     return typeof value === 'string' ? value : '';
 }
 
+export function escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * 构造大小写不敏感精确匹配正则，用于学号查询去重与登录兜底，与 sitoj-tools/lib/roster.ts 一致。
+ */
+export function buildCaseInsensitiveExactRegex(value: string): RegExp {
+    return new RegExp(`^${escapeRegExp(value.trim())}$`, 'i');
+}
+
 /**
  * 为未填写邮箱的校内自主注册用户生成合规占位邮箱（与 docs/00-spec.md §4.2 一致）。
  */
@@ -119,10 +130,52 @@ export function isEmailVerificationEnabled(smtpUser: unknown, smtpVerify: unknow
     return Boolean(smtpUser && smtpVerify);
 }
 
+const CAPTCHA_SETTING_KEYS = [
+    'recaptcha.sitekey',
+    'turnstile.sitekey',
+    'hcaptcha.sitekey',
+    'geetest.id',
+    'captcha.enabled',
+];
+
+/**
+ * 判断当前站点配置是否允许启用校内免邮件单步注册：
+ * - 须开启内置登录（server.login）；
+ * - 须关闭 SMTP 邮件验证；
+ * - 若站点配置了验证码插件，则保守回退 Hydro 原生 /register 流程以避免绕过验证码。
+ */
+export function canUseQuickRegister(systemGet: (key: string) => unknown): boolean {
+    if (!systemGet('server.login')) return false;
+    if (isEmailVerificationEnabled(systemGet('smtp.user'), systemGet('smtp.verify'))) return false;
+    for (const key of CAPTCHA_SETTING_KEYS) {
+        if (systemGet(key)) return false;
+    }
+    return true;
+}
+
+/**
+ * 将 UserModel.create 抛出的常见 Hydro 异常转为保留表单输入的内联提示。
+ */
+export function mapCreateUserError(err: unknown): { field: string; message: string } {
+    const name = typeof (err as { name?: unknown })?.name === 'string'
+        ? String((err as { name: string }).name)
+        : '';
+    if (name === 'UserAlreadyExistError') {
+        return { field: 'uname', message: '该用户名或邮箱已被注册，请更换后重试。' };
+    }
+    if (name === 'BlacklistedError') {
+        return { field: 'mail', message: '该邮箱域名暂不支持注册，请更换邮箱或留空自动生成。' };
+    }
+    if (name === 'ValidationError') {
+        return { field: '', message: '注册信息不符合格式要求，请检查后重试。' };
+    }
+    return { field: '', message: '注册未能完成，请检查填写内容后重试。' };
+}
+
 /**
  * 登录标识兜底解析：
  * 1. 若直接命中用户名或邮箱，保持原样交由 Hydro 原生认证；
- * 2. 否则按学号（studentId）查找已关联账号，将其真实用户名透传给 Hydro 登录流程。
+ * 2. 否则按学号（studentId）查找唯一已关联账号，将其真实用户名透传给 Hydro 登录流程。
  */
 export async function resolveLoginIdentifier(
     rawIdentifier: unknown,

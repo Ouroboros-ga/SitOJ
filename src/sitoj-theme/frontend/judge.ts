@@ -1,7 +1,8 @@
 import { element, explain, link, request } from './dom';
 import { pending, verdict } from '../lib/verdict';
 import {
-    compareOutputs, formatMemoryKb, formatTimeMs, parseCompileErrorLines,
+    compareOutputs, formatMemoryKb, formatTimeMs, isNormalPretestVerdict,
+    normalizeWsBase, parseCompileErrorLines,
     type CompileDiagnostic, type SampleCase,
 } from '../lib/workspace-core';
 import { highlightCode } from '../lib/code-highlight';
@@ -20,10 +21,32 @@ export interface JudgeResult {
     testCases?: { status: number; message?: string; time?: number; memory?: number }[];
 }
 
+export interface BusyLock {
+    isBusy(): boolean;
+    setBusy(active: boolean): void;
+}
+
 export interface SubmitCodeOptions {
     wsBase?: string;
+    busyLock?: BusyLock;
     getExpectedOutput?: () => string | null;
     onDiagnostics?: (diags: CompileDiagnostic[]) => void;
+}
+
+export interface WatchSocketLike {
+    readyState: number;
+    onmessage: ((ev: { data: unknown }) => void) | null;
+    onerror: (() => void) | null;
+    close(): void;
+}
+
+export interface WatchLiveDeps {
+    fetchRecord?: (href: string) => Promise<{ rdoc?: JudgeResult }>;
+    createWebSocket?: (url: string) => WatchSocketLike;
+    locationProto?: string;
+    locationHost?: string;
+    wsOpenState?: number;
+    pollDelayMs?: (attempt: number, wsOpen: boolean) => number;
 }
 
 function renderWhitespaceVisible(text: string): string {
@@ -90,12 +113,18 @@ function details(
         box.append(strip);
     }
     if (pretest) {
-        const actual = cases.map((t) => (typeof t.message === 'string' ? t.message : '')).join('\n');
-        if (expectedOutput !== null && record.status !== 7) {
-            box.append(renderDiffView(expectedOutput, actual));
+        if (isNormalPretestVerdict(record.status)) {
+            const actual = cases.map((t) => (typeof t.message === 'string' ? t.message : '')).join('\n');
+            if (expectedOutput !== null) {
+                box.append(renderDiffView(expectedOutput, actual));
+            } else if (cases.length) {
+                for (const t of cases) {
+                    if (typeof t.message === 'string') box.append(element('pre', t.message || '无输出'));
+                }
+            }
         } else if (cases.length) {
             for (const t of cases) {
-                if (typeof t.message === 'string') box.append(element('pre', t.message || '无输出'));
+                if (typeof t.message === 'string' && t.message) box.append(element('pre', t.message));
             }
         }
     }
@@ -104,16 +133,23 @@ function details(
 
 /**
  * 优先复用 Hydro 原生 WebSocket（record-detail-conn）实时接收判题更新，同时保留温和轮询兜底。
+ * 当 WebSocket 先于轮询推送终态时，保存并返回终态记录（必要时补拉一次完整详情合并）。
  */
 export async function watchRecordLive(
     href: string,
     rid: string,
     wsBase: string | undefined,
     onUpdate: (rdoc: JudgeResult) => void,
+    deps: WatchLiveDeps = {},
 ): Promise<JudgeResult | null> {
     let finished = false;
-    let ws: WebSocket | null = null;
+    let finalRecord: JudgeResult | null = null;
+    let wsCompleted = false;
+    let ws: WatchSocketLike | null = null;
     let wakeResolve: (() => void) | null = null;
+
+    const fetchRecord = deps.fetchRecord || ((u: string) => request(u));
+    const wsOpenState = deps.wsOpenState ?? (typeof WebSocket !== 'undefined' ? WebSocket.OPEN : 1);
 
     const wake = () => {
         if (wakeResolve) {
@@ -129,12 +165,14 @@ export async function watchRecordLive(
         ws = null;
     };
 
-    if (typeof WebSocket !== 'undefined' && wsBase && rid) {
+    const normalizedBase = normalizeWsBase(wsBase);
+    const wsFactory = deps.createWebSocket || (typeof WebSocket !== 'undefined' ? (u: string) => new WebSocket(u) : null);
+    if (wsFactory && normalizedBase && rid) {
         try {
-            const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-            const sep = wsBase.includes('?') ? '&' : '?';
-            const wsUrl = `${proto}//${location.host}${wsBase}${sep}rid=${encodeURIComponent(rid)}`;
-            ws = new WebSocket(wsUrl);
+            const proto = deps.locationProto || (typeof location !== 'undefined' && location.protocol === 'https:' ? 'wss:' : 'ws:');
+            const host = deps.locationHost || (typeof location !== 'undefined' ? location.host : '');
+            const wsUrl = `${proto}//${host}${normalizedBase}?rid=${encodeURIComponent(rid)}`;
+            ws = wsFactory(wsUrl);
             ws.onmessage = (ev) => {
                 if (finished) return;
                 try {
@@ -142,6 +180,8 @@ export async function watchRecordLive(
                     if (msg && msg.rdoc && typeof msg.rdoc.status === 'number') {
                         onUpdate(msg.rdoc);
                         if (!pending(msg.rdoc.status)) {
+                            finalRecord = msg.rdoc;
+                            wsCompleted = true;
                             finished = true;
                             closeWs();
                         }
@@ -159,18 +199,21 @@ export async function watchRecordLive(
 
     try {
         for (let i = 0; i < 45 && !finished; i += 1) {
-            const { rdoc }: { rdoc?: JudgeResult } = await request(href);
+            const { rdoc } = await fetchRecord(href);
             if (!rdoc || typeof rdoc.status !== 'number') {
-                return null;
+                return finalRecord;
             }
             onUpdate(rdoc);
             if (!pending(rdoc.status)) {
+                finalRecord = rdoc;
                 finished = true;
-                return rdoc;
+                return finalRecord;
             }
-            const delayMs = ws && ws.readyState === WebSocket.OPEN
-                ? 2500
-                : Math.min(2000, 420 + 95 * i);
+            if (finished) break;
+            const wsOpen = Boolean(ws && ws.readyState === wsOpenState);
+            const delayMs = deps.pollDelayMs
+                ? deps.pollDelayMs(i, wsOpen)
+                : (wsOpen ? 2500 : Math.min(2000, 420 + 95 * i));
             await new Promise<void>((resolve) => {
                 wakeResolve = resolve;
                 setTimeout(() => {
@@ -179,7 +222,20 @@ export async function watchRecordLive(
                 }, delayMs);
             });
         }
-        return null;
+
+        // 若 WebSocket 推送的终态帧缺少完整测试点或编译输出，补拉一次权威记录并融合
+        if (wsCompleted && finalRecord && !finalRecord.testCases?.length && !finalRecord.compilerTexts?.length) {
+            try {
+                const fresh = await fetchRecord(href);
+                if (fresh?.rdoc && typeof fresh.rdoc.status === 'number') {
+                    finalRecord = { ...finalRecord, ...fresh.rdoc };
+                    onUpdate(finalRecord);
+                }
+            } catch {
+                // 网络抖动时仍保留 WS 终态记录
+            }
+        }
+        return finalRecord;
     } finally {
         finished = true;
         closeWs();
@@ -191,7 +247,9 @@ export async function runAllSamples(
     samples: SampleCase[],
     wsBase: string | undefined,
     onDiagnostics?: (diags: CompileDiagnostic[]) => void,
+    busyLock?: BusyLock,
 ) {
+    if (busyLock?.isBusy()) return;
     const box = form.querySelector<HTMLElement>('[data-results]')!;
     const code = form.querySelector<HTMLTextAreaElement>('[name=code]')!;
     const lang = form.querySelector<HTMLSelectElement>('select[name=lang]')!;
@@ -203,77 +261,85 @@ export async function runAllSamples(
         return;
     }
 
-    box.hidden = false;
-    box.dataset.state = 'pending';
-    const summary = element('strong', `正在依次试运行 ${samples.length} 组样例…`);
-    const list = element('div', '', 'sj-batch-samples');
-    box.replaceChildren(summary, list);
-    onDiagnostics?.([]);
+    busyLock?.setBusy(true);
+    try {
+        box.hidden = false;
+        box.dataset.state = 'pending';
+        const summary = element('strong', `正在依次试运行 ${samples.length} 组样例…`);
+        const list = element('div', '', 'sj-batch-samples');
+        box.replaceChildren(summary, list);
+        onDiagnostics?.([]);
 
-    let passed = 0;
-    let failed = 0;
+        let passed = 0;
+        let failed = 0;
 
-    for (const s of samples) {
-        const card = element('div', '', 'sj-batch-item');
-        const head = element('div', '', 'sj-line');
-        const title = element('b', s.label);
-        const badge = element('span', '运行中…');
-        head.append(title, badge);
-        card.append(head);
-        list.append(card);
+        for (const s of samples) {
+            const card = element('div', '', 'sj-batch-item');
+            const head = element('div', '', 'sj-line');
+            const title = element('b', s.label);
+            const badge = element('span', '运行中…');
+            head.append(title, badge);
+            card.append(head);
+            list.append(card);
 
-        try {
-            const body = new URLSearchParams({
-                lang: lang.value,
-                code: code.value,
-                pretest: 'true',
-                input: s.input,
-            });
-            const data = await request(form.action, { method: 'POST', body });
-            const next = new URL(data.url || '', location.origin);
-            if (!data.url || next.origin !== location.origin || !data.rid) {
-                throw new Error('试运行未返回记录编号');
-            }
-            const finalRecord = await watchRecordLive(next.href, String(data.rid), wsBase, () => {});
-            if (!finalRecord) {
-                badge.textContent = '评测超时，请在提交详情查看';
+            try {
+                const body = new URLSearchParams({
+                    lang: lang.value,
+                    code: code.value,
+                    pretest: 'true',
+                    input: s.input,
+                });
+                const data = await request(form.action, { method: 'POST', body });
+                const next = new URL(data.url || '', location.origin);
+                if (!data.url || next.origin !== location.origin || !data.rid) {
+                    throw new Error('试运行未返回记录编号');
+                }
+                const finalRecord = await watchRecordLive(next.href, String(data.rid), wsBase, () => {});
+                if (!finalRecord) {
+                    badge.textContent = '评测超时，请在提交详情查看';
+                    badge.className = 'sj-warm';
+                    failed += 1;
+                    continue;
+                }
+                if (!isNormalPretestVerdict(finalRecord.status)) {
+                    if (finalRecord.status === 7) {
+                        onDiagnostics?.(parseCompileErrorLines(finalRecord.compilerTexts));
+                    }
+                    badge.textContent = verdict(finalRecord.status);
+                    badge.className = 'sj-warm';
+                    const compiler = finalRecord.compilerTexts?.map((t) => (typeof t === 'string' ? t : t.message)).join('\n');
+                    if (compiler) card.append(element('pre', compiler));
+                    failed += 1;
+                    if (finalRecord.status === 7) break;
+                    continue;
+                }
+                const actual = (finalRecord.testCases || []).map((t) => (typeof t.message === 'string' ? t.message : '')).join('\n');
+                const cmp = compareOutputs(s.output, actual);
+                if (cmp.status === 'exact') {
+                    passed += 1;
+                    badge.textContent = '通过';
+                    badge.className = 'sj-ok';
+                } else {
+                    failed += 1;
+                    badge.textContent = cmp.status === 'whitespace' ? '格式差异' : '输出不符';
+                    badge.className = 'sj-warm';
+                    card.append(renderDiffView(s.output, actual));
+                }
+            } catch (err) {
                 failed += 1;
-                continue;
-            }
-            if (finalRecord.status === 7) {
-                const diags = parseCompileErrorLines(finalRecord.compilerTexts);
-                onDiagnostics?.(diags);
-                badge.textContent = verdict(finalRecord.status);
+                badge.textContent = explain(err, '试运行失败');
                 badge.className = 'sj-warm';
-                const compiler = finalRecord.compilerTexts?.map((t) => (typeof t === 'string' ? t : t.message)).join('\n');
-                if (compiler) card.append(element('pre', compiler));
-                failed += 1;
                 break;
             }
-            const actual = (finalRecord.testCases || []).map((t) => (typeof t.message === 'string' ? t.message : '')).join('\n');
-            const cmp = compareOutputs(s.output, actual);
-            if (cmp.status === 'exact') {
-                passed += 1;
-                badge.textContent = '通过';
-                badge.className = 'sj-ok';
-            } else {
-                failed += 1;
-                badge.textContent = cmp.status === 'whitespace' ? '格式差异' : '输出不符';
-                badge.className = 'sj-warm';
-                card.append(renderDiffView(s.output, actual));
-            }
-        } catch (err) {
-            failed += 1;
-            badge.textContent = explain(err, '试运行失败');
-            badge.className = 'sj-warm';
-            break;
         }
-    }
 
-    summary.textContent = failed === 0
-        ? `全部 ${samples.length} 组样例试运行通过`
-        : `样例试运行完成：通过 ${passed} / ${samples.length} 组`;
-    box.dataset.state = failed === 0 ? 'pass' : 'fail';
+        summary.textContent = failed === 0
+            ? `全部 ${samples.length} 组样例试运行通过`
+            : `样例试运行完成：通过 ${passed} / ${samples.length} 组`;
+        box.dataset.state = failed === 0 ? 'pass' : 'fail';
+    } finally {
+        busyLock?.setBusy(false);
+    }
 }
 
 export function submitCode(
@@ -282,15 +348,19 @@ export function submitCode(
     run: HTMLButtonElement,
     options: SubmitCodeOptions = {},
 ) {
-    let busy = false;
+    let localBusy = false;
     const box = form.querySelector<HTMLElement>('[data-results]')!;
     const input = form.querySelector<HTMLTextAreaElement>('[name=input]')!;
     const code = form.querySelector<HTMLTextAreaElement>('[name=code]')!;
     const submit = form.querySelector<HTMLButtonElement>('[data-sj-send]')!;
+    const isBusy = () => options.busyLock ? options.busyLock.isBusy() : localBusy;
     const active = (value: boolean) => {
-        busy = value;
-        run.disabled = submit.disabled = value;
-        form.setAttribute('aria-busy', String(value));
+        localBusy = value;
+        if (options.busyLock) options.busyLock.setBusy(value);
+        else {
+            run.disabled = submit.disabled = value;
+            form.setAttribute('aria-busy', String(value));
+        }
     };
     const update = (text: string, href?: string) => {
         box.hidden = false;
@@ -325,23 +395,27 @@ export function submitCode(
             const diags = finalRecord.status === 7 ? parseCompileErrorLines(finalRecord.compilerTexts) : [];
             options.onDiagnostics?.(diags);
             details(box, finalRecord, pretest, expectedOutput);
-            if (pretest && expectedOutput !== null && finalRecord.status !== 7) {
-                const actual = (finalRecord.testCases || []).map((t) => (typeof t.message === 'string' ? t.message : '')).join('\n');
-                const cmp = compareOutputs(expectedOutput, actual);
-                box.dataset.state = cmp.status === 'exact' ? 'pass' : 'fail';
+            if (pretest) {
+                if (!isNormalPretestVerdict(finalRecord.status)) {
+                    box.dataset.state = 'fail';
+                } else if (expectedOutput !== null) {
+                    const actual = (finalRecord.testCases || []).map((t) => (typeof t.message === 'string' ? t.message : '')).join('\n');
+                    const cmp = compareOutputs(expectedOutput, actual);
+                    box.dataset.state = cmp.status === 'exact' ? 'pass' : 'fail';
+                }
             }
             form.dispatchEvent(new CustomEvent('sj-judged', { bubbles: true }));
         } catch (err) {
             update(explain(err, '连接中断，已保留本次提交。'), href);
             const retry = element('button', '重新获取结果', 'sj-btn');
             retry.type = 'button';
-            retry.onclick = () => { if (!busy) void watch(href, rid, pretest, expectedOutput); };
+            retry.onclick = () => { if (!isBusy()) void watch(href, rid, pretest, expectedOutput); };
             box.append(retry);
         } finally { active(false); }
     };
     form.onsubmit = async (e) => {
         e.preventDefault();
-        if (busy) return;
+        if (isBusy()) return;
         const pretest = e.submitter === run;
         if (!code.value.trim() || (pretest && !input.value)) {
             const noCode = !code.value.trim();

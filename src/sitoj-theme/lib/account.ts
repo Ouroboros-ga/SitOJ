@@ -2,8 +2,8 @@ import {
     DomainModel, Handler, MessageModel, PRIV, SystemModel, UserModel, moment, type Context,
 } from 'hydrooj';
 import {
-    isEmailVerificationEnabled, resolveLoginIdentifier, validateQuickRegisterInput,
-    type LoginLookupStore,
+    buildCaseInsensitiveExactRegex, canUseQuickRegister, mapCreateUserError,
+    resolveLoginIdentifier, validateQuickRegisterInput, type LoginLookupStore,
 } from './account-core';
 
 const titles: Record<string, string> = {
@@ -74,18 +74,25 @@ function createHydroLoginLookup(): LoginLookupStore {
             return doc ? { _id: doc._id, uname: doc.uname } : null;
         },
         async findByStudentId(studentId: string) {
-            const doc = await UserModel.getMulti({ studentId }).limit(1).next();
-            return doc ? { _id: doc._id, uname: doc.uname } : null;
+            // 大小写不敏感精确匹配，命中 >= 2 条时返回 null 避免重复学号错登
+            const docs = await UserModel.getMulti({ studentId: buildCaseInsensitiveExactRegex(studentId) })
+                .limit(2)
+                .toArray();
+            if (docs.length !== 1) return null;
+            return { _id: docs[0]._id, uname: docs[0].uname };
         },
     };
 }
 
 /**
  * 校内免邮件单步自主注册处理器：
- * - 仅在关闭 SMTP 邮件验证时生效；
- * - 一步校验并建号，同时写入 studentId（与花名册同步 100% 兼容）与真实姓名 displayName。
+ * - 声明 noCheckPermView = true，允许在任意私有课程域跳转注册；
+ * - 仅在开启 server.login、关闭 SMTP 邮件验证且未启用验证码插件时生效；
+ * - 一步校验并建号，写入与花名册同步 100% 兼容的 studentId 与 system 域 displayName。
  */
 export class SitojQuickRegisterHandler extends Handler {
+    noCheckPermView = true;
+
     private renderForm(
         values: { uname?: string; studentId?: string; realName?: string; mail?: string; redirect?: string },
         errorMessage = '',
@@ -96,20 +103,21 @@ export class SitojQuickRegisterHandler extends Handler {
             page_name: 'user_register',
             actionTitle: titles.user_register,
             singleStepRegister: true,
-            quickRegisterUrl: this.url('sitoj_register'),
+            quickRegisterUrl: this.url('sitoj_register', { domainId: 'system' }),
             formValues: values,
             errorMessage,
             errorField,
-            captcha: typeof (this as Handler & { renderCaptcha?: () => string }).renderCaptcha === 'function'
-                ? (this as Handler & { renderCaptcha: () => string }).renderCaptcha()
-                : '',
         };
     }
 
     async get() {
         this.checkPriv(PRIV.PRIV_REGISTER_USER);
-        if (isEmailVerificationEnabled(SystemModel.get('smtp.user'), SystemModel.get('smtp.verify'))) {
-            this.response.redirect = this.url('user_register');
+        if (!SystemModel.get('server.login')) {
+            this.renderForm({}, '系统当前已关闭内置账号注册。');
+            return;
+        }
+        if (!canUseQuickRegister((k) => SystemModel.get(k))) {
+            this.response.redirect = this.url('user_register', { domainId: 'system' });
             return;
         }
         this.renderForm({ redirect: String(this.request.query.redirect || '') });
@@ -121,8 +129,8 @@ export class SitojQuickRegisterHandler extends Handler {
             this.renderForm({}, '系统当前已关闭内置账号注册。');
             return;
         }
-        if (isEmailVerificationEnabled(SystemModel.get('smtp.user'), SystemModel.get('smtp.verify'))) {
-            this.response.redirect = this.url('user_register');
+        if (!canUseQuickRegister((k) => SystemModel.get(k))) {
+            this.response.redirect = this.url('user_register', { domainId: 'system' });
             return;
         }
 
@@ -137,20 +145,9 @@ export class SitojQuickRegisterHandler extends Handler {
             redirect,
         };
 
-        if (typeof (this as Handler & { limitRate?: (op: string, period: number, max: number) => Promise<void> }).limitRate === 'function') {
-            await (this as Handler & { limitRate: (op: string, period: number, max: number) => Promise<void> })
-                .limitRate('user_register', 60, 10);
-        }
-
-        // 若站点启用了验证码，调用 Hydro 原生校验
-        const checkCaptcha = (this as Handler & { checkCaptcha?: () => Promise<void> }).checkCaptcha;
-        if (typeof checkCaptcha === 'function') {
-            try {
-                await checkCaptcha.call(this);
-            } catch {
-                this.renderForm(preserved, '验证码错误或已过期，请重试。', 'captcha');
-                return;
-            }
+        const limiter = (this as Handler & { limitRate?: (op: string, period: number, max: number) => Promise<void> }).limitRate;
+        if (typeof limiter === 'function') {
+            await limiter.call(this, 'user_register', 60, 10);
         }
 
         const validation = validateQuickRegisterInput(body);
@@ -168,8 +165,11 @@ export class SitojQuickRegisterHandler extends Handler {
         }
 
         if (studentId) {
-            const existingBySid = await UserModel.getMulti({ studentId }).limit(1).next();
-            if (existingBySid) {
+            const [existingBySid, existingBySidUname] = await Promise.all([
+                UserModel.getMulti({ studentId: buildCaseInsensitiveExactRegex(studentId) }).limit(1).next(),
+                UserModel.getByUname('system', studentId),
+            ]);
+            if (existingBySid || existingBySidUname) {
                 this.renderForm(
                     preserved,
                     '该学号已关联账号，请直接使用学号登录；如忘记密码请联系管理员。',
@@ -189,21 +189,27 @@ export class SitojQuickRegisterHandler extends Handler {
             finalMail = `${uname.toLowerCase().replace(/[^a-z0-9_.-]/g, '_')}_${Date.now().toString(36)}@sitoj.local`;
         }
 
-        const uid = await UserModel.create(finalMail, uname, password, undefined, this.request.ip);
+        let uid: number;
+        try {
+            uid = await UserModel.create(finalMail, uname, password, undefined, this.request.ip);
+        } catch (err) {
+            const mapped = mapCreateUserError(err);
+            this.renderForm(preserved, mapped.message, mapped.field);
+            return;
+        }
+
         if (studentId) {
             await UserModel.setById(uid, { studentId });
         }
         if (realName) {
+            // 仅写入全校 system 域显示名，避免对未加入的私有域产生 domain.user 脏记录
             await DomainModel.setUserInDomain('system', uid, { displayName: realName });
-            if (this.domain?._id && this.domain._id !== 'system') {
-                await DomainModel.setUserInDomain(this.domain._id, uid, { displayName: realName });
-            }
         }
 
         this.session.uid = uid;
         this.session.sudo = Date.now();
         this.session.sudoArgs = {};
-        this.response.redirect = redirect || this.url('homepage');
+        this.response.redirect = redirect || this.url('homepage', { domainId: 'system' });
     }
 }
 
@@ -230,14 +236,13 @@ export function accountPage(h: Handler, template: string) {
     const key = template.replace(/\.html$/, '');
     if (key === 'home_messages') inbox(h);
     if (!Object.hasOwn(titles, key)) return;
-    const emailVerifyOn = isEmailVerificationEnabled(SystemModel.get('smtp.user'), SystemModel.get('smtp.verify'));
-    const singleStepRegister = key === 'user_register' && !emailVerifyOn;
+    const singleStepRegister = key === 'user_register' && canUseQuickRegister((k) => SystemModel.get(k));
     h.response.body = {
         ...h.response.body,
         page_name: key,
         actionTitle: titles[key],
         singleStepRegister,
-        quickRegisterUrl: singleStepRegister ? h.url('sitoj_register') : '',
+        quickRegisterUrl: singleStepRegister ? h.url('sitoj_register', { domainId: 'system' }) : '',
         formValues: h.response.body?.formValues || { redirect: String(h.request.query.redirect || '') },
     };
     h.response.template = 'sitoj_identity.html';

@@ -1,18 +1,45 @@
 import { DomainModel, Handler, PRIV, UserModel, type Context } from 'hydrooj';
 import {
-    filterDiscoverableTeams, isJoinSettingsActive, JOIN_METHOD_ALL, JOIN_METHOD_CODE,
-    resolveInviteCodeMatches, type DomainCandidate,
+    extractJoinedDomainIds, filterDiscoverableTeams, isJoinSettingsActive, isUserBannedInDomain,
+    JOIN_METHOD_ALL, JOIN_METHOD_CODE, normalizeDomainCandidate, resolveInviteCodeMatches,
+    resolveSafeJoinRole, type DomainCandidate, type RawHydroDomainDoc,
 } from './teams-core';
 
+type DomainModelWithHelpers = typeof DomainModel & {
+    getJoinSettings?: (doc: unknown, role?: string) => unknown;
+    setUserRole?: (domainId: string, uid: number, role: string, join?: boolean) => Promise<unknown>;
+};
+
 async function loadCandidateDomains(): Promise<DomainCandidate[]> {
-    return DomainModel.getMulti({ _id: { $ne: 'system' } })
-        .project({ _id: 1, name: 1, bulletin: 1, owner: 1, joinSettings: 1 })
-        .toArray();
+    const rawDocs = await DomainModel.getMulti({ _id: { $ne: 'system' } })
+        .project({ _id: 1, name: 1, bulletin: 1, owner: 1, _join: 1, roles: 1 })
+        .toArray() as RawHydroDomainDoc[];
+    const dm = DomainModel as DomainModelWithHelpers;
+    return rawDocs.map((doc) => {
+        let resolved = doc._join ?? null;
+        if (!resolved && typeof dm.getJoinSettings === 'function') {
+            try {
+                resolved = dm.getJoinSettings(doc) as DomainCandidate['joinSettings'];
+            } catch { /* fallback to _join */ }
+        }
+        return normalizeDomainCandidate(doc, resolved);
+    });
 }
 
 async function applyUserJoinDomain(domain: DomainCandidate, uid: number) {
-    const role = domain.joinSettings?.role || 'default';
-    await DomainModel.setUserInDomain(domain._id, uid, { role, join: true });
+    const roles = await DomainModel.getRoles(domain as Parameters<typeof DomainModel.getRoles>[0]).catch(() => []);
+    const validRoleIds = roles.length
+        ? roles.map((r: { _id: string }) => r._id)
+        : ['default', ...Object.keys(domain.roles || {})];
+    const role = resolveSafeJoinRole(domain.joinSettings?.role, validRoleIds);
+
+    const dm = DomainModel as DomainModelWithHelpers;
+    if (typeof dm.setUserRole === 'function') {
+        await dm.setUserRole(domain._id, uid, role, true);
+    } else {
+        await DomainModel.setUserInDomain(domain._id, uid, { role, join: true });
+    }
+
     const groupName = domain.joinSettings?.group?.trim();
     if (groupName) {
         const groups = await UserModel.listGroup(domain._id);
@@ -35,7 +62,7 @@ export async function enhanceHomeDomainPage(h: Handler) {
         loadCandidateDomains(),
         DomainModel.getDictUserByDomainId(h.user._id),
     ]);
-    const joinedIds = new Set<string>(['system', ...Object.keys(joinedDict || {})]);
+    const joinedIds = extractJoinedDomainIds(joinedDict);
     const discoverable = filterDiscoverableTeams(allDomains, joinedIds, keyword).map((card) => ({
         ...card,
         enterHref: h.url('homepage', { domainId: card.id }),
@@ -43,19 +70,23 @@ export async function enhanceHomeDomainPage(h: Handler) {
     }));
     d.discoverTeams = discoverable;
     d.discoverQuery = keyword;
-    d.quickJoinUrl = h.url('sitoj_team_join');
+    d.quickJoinUrl = h.url('sitoj_team_join', { domainId: 'system' });
 }
 
 /**
- * 单邀请码直达入队与多候选团队确认处理器。
+ * 单邀请码直达入队与多候选团队确认处理器：
+ * - noCheckPermView = true：避免从私有域跳转触发 403
+ * - get()/post() 均实施限流，且 GET 不再暴露单邀请码对应的私有团队元信息
  */
 export class QuickJoinTeamHandler extends Handler {
+    noCheckPermView = true;
+
     private renderCandidates(candidates: DomainCandidate[], code: string, errorMessage = '') {
         this.response.template = 'domain_join.html';
         this.response.body = {
             page_name: 'domain_join',
             quickJoinMode: true,
-            quickJoinUrl: this.url('sitoj_team_join'),
+            quickJoinUrl: this.url('sitoj_team_join', { domainId: 'system' }),
             code,
             errorMessage,
             candidates: candidates.map((d) => ({
@@ -67,37 +98,33 @@ export class QuickJoinTeamHandler extends Handler {
         };
     }
 
+    private async enforceRateLimit() {
+        const limiter = (this as Handler & { limitRate?: (op: string, period: number, max: number) => Promise<void> }).limitRate;
+        if (typeof limiter === 'function') {
+            await limiter.call(this, 'domain_join', 60, 10);
+        }
+    }
+
     async get() {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
-        const code = typeof this.request.query.code === 'string' ? this.request.query.code.trim() : '';
-        if (!code) {
-            this.renderCandidates([], '');
-            return;
-        }
-        const domains = await loadCandidateDomains();
-        const match = resolveInviteCodeMatches(domains, code);
-        if (match.kind === 'multiple') {
-            this.renderCandidates(match.domains, code);
-            return;
-        }
-        if (match.kind === 'single') {
-            this.renderCandidates([match.domain], code);
-            return;
-        }
-        this.renderCandidates([], code, '邀请码无效或已过期，请联系团队管理员。');
+        await this.enforceRateLimit();
+        // 不在 GET 中根据 ?code= 暴露私有团队元信息，统一由 POST 表单校验与加入
+        this.renderCandidates([], '');
     }
 
     async post() {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        await this.enforceRateLimit();
+
         const body = (this.request.body || {}) as Record<string, unknown>;
         const code = typeof body.code === 'string' ? body.code.trim() : '';
         const target = typeof body.target === 'string' ? body.target.trim() : '';
         const domains = await loadCandidateDomains();
         const joinedDict = await DomainModel.getDictUserByDomainId(this.user._id);
 
-        const fail = (message: string, candidates: DomainCandidate[] = []) => {
+        const fail = (message: string, candidates: DomainCandidate[] = [], status = 400) => {
             if (this.request.json) {
-                this.response.status = 400;
+                this.response.status = status;
                 this.response.body = { error: { name: 'InvalidJoinInvitationCodeError', message } };
                 return;
             }
@@ -130,8 +157,8 @@ export class QuickJoinTeamHandler extends Handler {
             if (resolution.kind === 'multiple') {
                 if (this.request.json) {
                     this.response.body = {
-                        url: this.url('sitoj_team_join', { query: { code } }),
                         multiple: true,
+                        candidates: resolution.domains.map((d) => ({ id: d._id, name: d.name })),
                     };
                     return;
                 }
@@ -141,7 +168,13 @@ export class QuickJoinTeamHandler extends Handler {
             chosen = resolution.domain;
         }
 
-        const alreadyJoined = Boolean(joinedDict && Object.hasOwn(joinedDict, chosen._id) && joinedDict[chosen._id]?.join);
+        const existingEntry = joinedDict && Object.hasOwn(joinedDict, chosen._id) ? joinedDict[chosen._id] : null;
+        if (isUserBannedInDomain(existingEntry)) {
+            fail('当前账号已被该团队停用，请联系团队管理员。', [], 403);
+            return;
+        }
+
+        const alreadyJoined = existingEntry?.join === true;
         if (!alreadyJoined) {
             await applyUserJoinDomain(chosen, this.user._id);
         }

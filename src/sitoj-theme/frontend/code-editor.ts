@@ -17,6 +17,13 @@ function getCursorLineCol(text: string, pos: number): { line: number; col: numbe
 }
 
 /**
+ * 计算光标位置所在行的起始下标，避免首行为空且 pos === 0 时 lastIndexOf('\n', -1) 越界导致 IndexSizeError。
+ */
+export function computeLineStart(text: string, pos: number): number {
+    return pos <= 0 ? 0 : text.lastIndexOf('\n', pos - 1) + 1;
+}
+
+/**
  * 零外部依赖渐进增强代码编辑器：
  * - 实时语法高亮叠层 + 同步滚动行号栏
  * - Tab / Shift+Tab 缩进、Enter 自动缩进、括号/引号配对、Ctrl+/ 注释
@@ -160,7 +167,7 @@ export function mountCodeEditor(
         if ((e.ctrlKey || e.metaKey) && e.key === '/') {
             e.preventDefault();
             const prefix = commentPrefixForLang(langSelect.value);
-            const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+            const lineStart = computeLineStart(val, start);
             const lineEndIdx = val.indexOf('\n', end);
             const blockEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
             const selectedLines = val.slice(lineStart, blockEnd).split('\n');
@@ -184,7 +191,7 @@ export function mountCodeEditor(
                 emitInput();
                 return;
             }
-            const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+            const lineStart = computeLineStart(val, start);
             const lineEndIdx = val.indexOf('\n', end);
             const blockEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
             const lines = val.slice(lineStart, blockEnd).split('\n');
@@ -199,7 +206,7 @@ export function mountCodeEditor(
         // Enter 自动缩进（支持大括号展开与 Python 冒号缩进）
         if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
             e.preventDefault();
-            const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+            const lineStart = computeLineStart(val, start);
             const currentLine = val.slice(lineStart, start);
             const indent = currentLine.match(/^[ \t]*/)?.[0] || '';
             const trimmed = currentLine.trimEnd();

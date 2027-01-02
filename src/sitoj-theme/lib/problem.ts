@@ -1,6 +1,9 @@
 import { ContestModel, Handler, PERM, PRIV, SettingModel, STATUS } from 'hydrooj';
 import { canReviewCode, scopeFor } from './sharing';
-import { extractSamples, formatMemoryKb, formatTimeMs, resolveProblemStatement, type SampleCase } from './workspace-core';
+import {
+    extractSamples, formatFileSize, formatMemoryKb, formatTimeMs,
+    resolveProblemStatement, rewriteProblemFileLinks, type SampleCase,
+} from './workspace-core';
 import { describeDifficulty } from './library-core';
 
 export interface EditorContext {
@@ -49,6 +52,7 @@ export interface SitojProblemView {
     canStar: boolean;
     starAction: string;
     samples: SampleCase[];
+    additionalFiles: { name: string; size: string; href: string }[];
     origin: string;
     originLabel: string;
     source: string;
@@ -153,6 +157,21 @@ export function problemPage(h: Handler): boolean {
 
     const pid = pdoc.docId;
     const displayPid = pdoc.pid || 'P' + pid;
+    const buildAdditionalFileUrl = (filename: string) => h.url('problem_file_download', {
+        pid,
+        filename,
+        query: { type: 'additional_file', ...(tdoc ? { tid: tdoc.docId } : {}) },
+    });
+    const renderedStatement = rewriteProblemFileLinks(resolved.markdown, buildAdditionalFileUrl);
+    const additionalFiles = Array.isArray(pdoc.additional_file)
+        ? pdoc.additional_file
+            .filter((f: { name?: unknown }) => typeof f?.name === 'string' && f.name.trim())
+            .map((f: { name: string; size?: number }) => ({
+                name: f.name,
+                size: formatFileSize(f.size),
+                href: buildAdditionalFileUrl(f.name),
+            }))
+        : [];
     const hw = tdoc?.rule === 'homework';
     const plan = String(h.request.query.plan || '');
     const chapter = Number(h.request.query.chapter);
@@ -246,7 +265,7 @@ export function problemPage(h: Handler): boolean {
         docId: pid,
         title: pdoc.title,
         hidden: !!pdoc.hidden,
-        statement: resolved.markdown,
+        statement: renderedStatement,
         statementLang: resolved.lang,
         statementLangs,
         timeLimit: formatTimeMs(typeof config.timeMax === 'number' ? config.timeMax : config.timeMin),
@@ -261,6 +280,7 @@ export function problemPage(h: Handler): boolean {
         canStar: signed && !tdoc,
         starAction: h.url('problem_detail', { pid }),
         samples,
+        additionalFiles,
         origin: originLink,
         originLabel,
         source,

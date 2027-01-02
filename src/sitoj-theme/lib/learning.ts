@@ -136,7 +136,7 @@ export async function crossTeamCollection(h: Handler, kind: CrossKind) {
 
     const results = sections.flat().sort((a, b) => (
         homework
-            ? (+b.event.penaltySince - +a.event.penaltySince || +b.event.endAt - +a.event.endAt)
+            ? (+(b.event.penaltySince || b.event.endAt) - +(a.event.penaltySince || a.event.endAt) || +b.event.endAt - +a.event.endAt)
             : (+b.event.beginAt - +a.event.beginAt || +b.event.endAt - +a.event.endAt)
     ));
     const selection = results.slice((page - 1) * take, page * take);
@@ -157,7 +157,7 @@ export async function crossTeamCollection(h: Handler, kind: CrossKind) {
                 meta: '作业截止时间 ' + localDate(t.penaltySince || t.endAt)
                     + (t.penaltySince < t.endAt ? '　补交截止时间 ' + localDate(t.endAt) : ''),
                 result: s?.journal?.length || Object.keys(s?.detail || {}).length ? `${s?.penaltyScore ?? s?.score ?? 0} 分` : '未提交',
-                order: t.endAt.getTime() <= now ? Infinity : Math.max(+t.penaltySince, now),
+                order: t.endAt.getTime() <= now ? Infinity : Math.max(+(t.penaltySince || t.endAt), now),
             };
         }
         return {

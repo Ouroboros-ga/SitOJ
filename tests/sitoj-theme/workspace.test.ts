@@ -7,16 +7,22 @@ import {
     beginnerDiagnosis,
     compareOutputs,
     extractSamples,
+    formatFileSize,
     formatMemoryKb,
     formatTimeMs,
+    isNormalPretestVerdict,
+    normalizeWsBase,
     parseCompileErrorLines,
     resolveProblemStatement,
+    rewriteProblemFileLinks,
 } from '../../src/sitoj-theme/lib/workspace-core';
 import {
     commentPrefixForLang,
     detectHighlightLang,
     highlightCode,
 } from '../../src/sitoj-theme/lib/code-highlight';
+import { watchRecordLive, type WatchSocketLike } from '../../src/sitoj-theme/frontend/judge';
+import { computeLineStart } from '../../src/sitoj-theme/frontend/code-editor';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const themeDir = resolve(testDir, '../../src/sitoj-theme');
@@ -171,10 +177,107 @@ test('server-rendered problem and record templates keep classic fallback and acc
     assert.ok(problemTpl.includes('data-editor-box'));
     assert.ok(problemTpl.includes('data-sample-pills'));
     assert.ok(problemTpl.includes('data-sj-star='));
+    assert.ok(problemTpl.includes('p.additionalFiles'));
+    assert.ok(!problemTpl.includes('一键'), '模板文案不得出现用语规范禁词「一键」');
     assert.doesNotMatch(problemTpl, /\sdata-star[\s=>]/);
 
     assert.ok(recordTpl.includes('data-sitoj-record='));
     assert.ok(recordTpl.includes('data-copy-code'));
     assert.ok(recordTpl.includes('r.classicHref'));
     assert.ok(recordTpl.includes('r.diagnosis'));
+});
+
+test('problem statement rewrites file:// links, skips code fences, and falls back on embedded @[pdf]/@[html]', () => {
+    assert.equal(resolveProblemStatement('题目说明\n@[pdf](file://desc.pdf)').fallbackToClassic, true);
+    assert.equal(resolveProblemStatement('![ok](file://a.png)\n@[html](file://b.html)').fallbackToClassic, true);
+
+    const md = [
+        '![图示](file://fig1.png)',
+        '[下载大样例](file://sample.zip)',
+        '<img src="file://diagram.svg">',
+        '```cpp',
+        '// file://not-rewritten.png',
+        '```',
+    ].join('\n');
+    const rewritten = rewriteProblemFileLinks(md, (f) => `/p/1001/file/${f}?type=additional_file`);
+    assert.ok(rewritten.includes('![图示](/p/1001/file/fig1.png?type=additional_file)'));
+    assert.ok(rewritten.includes('[下载大样例](/p/1001/file/sample.zip?type=additional_file)'));
+    assert.ok(rewritten.includes('<img src="/p/1001/file/diagram.svg?type=additional_file">'));
+    assert.ok(rewritten.includes('// file://not-rewritten.png'));
+    assert.equal(formatFileSize(1536), '1.5 KiB');
+});
+
+test('watchRecordLive returns final record when WebSocket finishes ahead of polling and normalizes wsBase', async () => {
+    assert.equal(normalizeWsBase('d/system/record-detail-conn?rid=abc'), '/d/system/record-detail-conn');
+    assert.equal(normalizeWsBase('/d/c1/record-detail-conn'), '/d/c1/record-detail-conn');
+    assert.equal(isNormalPretestVerdict(1), true);
+    assert.equal(isNormalPretestVerdict(2), true);
+    assert.equal(isNormalPretestVerdict(3), false); // TLE
+    assert.equal(isNormalPretestVerdict(6), false); // RE
+    assert.equal(isNormalPretestVerdict(7), false); // CE
+
+    let capturedWsUrl = '';
+    let socketRef: WatchSocketLike | null = null;
+    let pollCount = 0;
+    const updates: number[] = [];
+
+    const result = await watchRecordLive(
+        '/record/abc123',
+        'abc123',
+        'd/system/record-detail-conn?rid=abc123',
+        (r) => updates.push(r.status),
+        {
+            locationProto: 'ws:',
+            locationHost: '10.12.0.194:23333',
+            wsOpenState: 1,
+            pollDelayMs: () => 500,
+            createWebSocket(url) {
+                capturedWsUrl = url;
+                socketRef = {
+                    readyState: 1,
+                    onmessage: null,
+                    onerror: null,
+                    close() { this.readyState = 3; },
+                };
+                return socketRef;
+            },
+            async fetchRecord() {
+                pollCount += 1;
+                if (pollCount === 1) {
+                    // 第一次轮询仍为评测中，随即模拟 WS 抢先推送终态（不含 testCases）
+                    setTimeout(() => {
+                        socketRef?.onmessage?.({
+                            data: JSON.stringify({
+                                rdoc: { _id: 'abc123', status: 1, score: 100, uid: 2 },
+                            }),
+                        });
+                    }, 15);
+                    return { rdoc: { _id: 'abc123', status: 20, progress: 50, uid: 2 } };
+                }
+                // 终态补拉返回完整 testCases
+                return {
+                    rdoc: {
+                        _id: 'abc123',
+                        status: 1,
+                        score: 100,
+                        uid: 2,
+                        testCases: [{ status: 1, message: '42', time: 12 }],
+                    },
+                };
+            },
+        },
+    );
+
+    assert.equal(capturedWsUrl, 'ws://10.12.0.194:23333/d/system/record-detail-conn?rid=abc123');
+    assert.ok(result !== null, 'WS 终态不得返回 null');
+    assert.equal(result.status, 1);
+    assert.equal(result.testCases?.[0]?.message, '42');
+    assert.ok(updates.includes(20) && updates.includes(1));
+});
+
+test('computeLineStart handles empty first line at cursor position 0 without IndexSizeError', () => {
+    assert.equal(computeLineStart('\nint main() {}', 0), 0);
+    assert.equal(computeLineStart('', 0), 0);
+    assert.equal(computeLineStart('\nint main() {}', 1), 1);
+    assert.equal(computeLineStart('abc\ndef', 5), 4);
 });

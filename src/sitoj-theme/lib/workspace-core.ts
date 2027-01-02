@@ -44,9 +44,81 @@ export interface VerdictDiagnosis {
 
 function isFileStatement(value: unknown): boolean {
     if (typeof value === 'string') {
-        return /^\s*file:\/\//i.test(value) || /^\s*@(?:pdf|html)\b/i.test(value);
+        return /^\s*file:\/\//i.test(value)
+            || /^\s*@(?:pdf|html)\b/i.test(value)
+            || /@\[(?:pdf|html)\]/i.test(value);
     }
     return Boolean(value && typeof value === 'object');
+}
+
+/**
+ * 归一化 WebSocket 基础路径，确保以单斜杠 '/' 开头（兼容 Hydro 原生无前导斜杠的 socketUrl）。
+ */
+export function normalizeWsBase(wsBase?: string): string {
+    if (!wsBase) return '';
+    const pathOnly = wsBase.split('?')[0].trim();
+    if (!pathOnly) return '';
+    return pathOnly.startsWith('/') ? pathOnly : '/' + pathOnly;
+}
+
+/**
+ * 判断试运行结果是否属于可做输出文本 Diff 的正常执行状态（排除 CE/RE/TLE/MLE/OLE/SE 等异常终态）。
+ */
+export function isNormalPretestVerdict(status: number): boolean {
+    return status === 1 || status === 2;
+}
+
+export function formatFileSize(bytes?: number): string {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '';
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+    return `${Math.round(bytes)} B`;
+}
+
+/**
+ * 将题面 Markdown 中的 file://filename（图片、链接或 HTML src/href）改写为 Hydro 附件下载地址。
+ * 自动跳过围栏代码块，避免误改示例代码或样例文本。
+ */
+export function rewriteProblemFileLinks(
+    markdown: string,
+    buildDownloadUrl: (filename: string) => string,
+): string {
+    if (!markdown || !markdown.includes('file://')) return markdown;
+    const rewriteLine = (line: string): string => line
+        .replace(/(\]\(\s*)file:\/\/([^)\s"'<>]+)([^)]*\))/gi, (_, prefix, rawTarget, suffix) => {
+            const [filePart, hashOrQuery = ''] = String(rawTarget).split(/(?=[?#])/);
+            const filename = filePart.replace(/^\/+/, '');
+            if (!filename) return _;
+            return `${prefix}${buildDownloadUrl(filename)}${hashOrQuery}${suffix}`;
+        })
+        .replace(/(\b(?:src|href)\s*=\s*["'])file:\/\/([^"'<>]+)(["'])/gi, (_, prefix, rawTarget, suffix) => {
+            const [filePart, hashOrQuery = ''] = String(rawTarget).split(/(?=[?#])/);
+            const filename = filePart.replace(/^\/+/, '');
+            if (!filename) return _;
+            return `${prefix}${buildDownloadUrl(filename)}${hashOrQuery}${suffix}`;
+        });
+
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+    let inFence: { char: string; len: number } | null = null;
+    for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (!inFence) {
+            const open = line.match(/^\s*(`{3,}|~{3,})/);
+            if (open) {
+                inFence = { char: open[1][0], len: open[1].length };
+                continue;
+            }
+            lines[i] = rewriteLine(line);
+        } else {
+            const closeRe = inFence.char === '`'
+                ? new RegExp(`^\\s*\`{${inFence.len},}\\s*$`)
+                : new RegExp(`^\\s*~{${inFence.len},}\\s*$`);
+            if (closeRe.test(line)) {
+                inFence = null;
+            }
+        }
+    }
+    return lines.join('\n');
 }
 
 /**

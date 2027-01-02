@@ -35,7 +35,7 @@
       <p class="text-center"><a href="{{ url('homepage') }}">取消</a></p>
     </form>
   {% elif page_name == 'user_register' and singleStepRegister %}
-    <form method="post" action="{{ quickRegisterUrl }}" class="sj-login" data-sitoj-submit="native" data-sitoj-validate="on" captcha>
+    <form method="post" action="{{ quickRegisterUrl }}" class="sj-login" data-sitoj-submit="native" data-sitoj-validate="on">
       {% if errorMessage %}
         <p class="sj-form-alert" role="alert">{{ errorMessage }}</p>
       {% endif %}
@@ -58,7 +58,6 @@
       <label>邮箱（可选，留空由系统自动生成）
         <input class="textbox" name="mail" type="email" value="{{ formValues.mail or '' }}" autocomplete="email" placeholder="可留空">
       </label>
-      {{ captcha|safe }}
       <input id="submit" type="submit" value="完成注册并登录" class="expanded primary button">
     </form>
     <p class="text-center"><a href="{{ url('user_login') }}">已有账号？返回登录</a></p>

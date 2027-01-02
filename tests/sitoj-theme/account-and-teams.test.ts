@@ -1,21 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+    buildCaseInsensitiveExactRegex,
     buildPlaceholderEmail,
+    canUseQuickRegister,
     isEmailVerificationEnabled,
+    mapCreateUserError,
     resolveLoginIdentifier,
     validateQuickRegisterInput,
     type LoginLookupStore,
 } from '../../src/sitoj-theme/lib/account-core';
 import {
+    extractJoinedDomainIds,
     filterDiscoverableTeams,
+    isUserBannedInDomain,
     JOIN_METHOD_ALL,
     JOIN_METHOD_CODE,
     JOIN_METHOD_NONE,
     mapPathForDomainSwitch,
+    normalizeDomainCandidate,
     resolveInviteCodeMatches,
+    resolveSafeJoinRole,
     stripDomainPrefix,
     type DomainCandidate,
+    type RawHydroDomainDoc,
 } from '../../src/sitoj-theme/lib/teams-core';
 import { validateFormFields } from '../../src/sitoj-theme/frontend/form-rules';
 
@@ -213,4 +221,75 @@ test('form-rules supports single-step registration with optional email and stude
     });
     assert.ok(bad.some((i) => i.fieldName === 'verifyPassword'));
     assert.ok(bad.some((i) => i.fieldName === 'studentId'));
+});
+
+test('normalizeDomainCandidate maps Hydro DomainDoc._join and join security helpers enforce join/banned/role rules', () => {
+    const rawDocs: RawHydroDomainDoc[] = [
+        {
+            _id: 'c_real_2026',
+            name: '程序设计基础 2026',
+            bulletin: '欢迎加入',
+            _join: { method: JOIN_METHOD_CODE, code: 'HYDRO515', role: 'student' },
+        },
+        {
+            _id: 'c_open_2026',
+            name: '算法入门公开课',
+            _join: { method: JOIN_METHOD_ALL, role: 'default' },
+        },
+    ];
+    const normalized = rawDocs.map((d) => normalizeDomainCandidate(d));
+    const single = resolveInviteCodeMatches(normalized, 'HYDRO515');
+    assert.equal(single.kind, 'single');
+    if (single.kind === 'single') assert.equal(single.domain._id, 'c_real_2026');
+
+    // extractJoinedDomainIds 仅计入 join === true，已退队/被移出（join: false）恢复可加入状态
+    const joined = extractJoinedDomainIds({
+        c_real_2026: { join: true, role: 'student' },
+        c_open_2026: { join: false, role: 'guest' },
+        c_kicked: { role: 'default' },
+    });
+    assert.equal(joined.has('system'), true);
+    assert.equal(joined.has('c_real_2026'), true);
+    assert.equal(joined.has('c_open_2026'), false);
+    assert.equal(joined.has('c_kicked'), false);
+
+    const cards = filterDiscoverableTeams(normalized, joined);
+    assert.equal(cards.find((c) => c.id === 'c_open_2026')?.joined, false);
+    assert.equal(cards.find((c) => c.id === 'c_real_2026')?.joined, true);
+
+    // 封禁用户拦截与目标角色合法性校验
+    assert.equal(isUserBannedInDomain({ role: 'banned', join: false }), true);
+    assert.equal(isUserBannedInDomain({ role: 'BANNED' }), true);
+    assert.equal(isUserBannedInDomain({ role: 'default', join: false }), false);
+    assert.equal(resolveSafeJoinRole('student', ['default', 'student', 'teacher']), 'student');
+    assert.equal(resolveSafeJoinRole('nonexistent', ['default', 'student']), 'default');
+    assert.equal(resolveSafeJoinRole('banned', ['default', 'banned']), 'default');
+});
+
+test('canUseQuickRegister, mapCreateUserError, and case-insensitive studentId regex work safely', () => {
+    const makeCfg = (overrides: Record<string, unknown> = {}) => {
+        const cfg: Record<string, unknown> = {
+            'server.login': true,
+            'smtp.user': '',
+            'smtp.verify': false,
+            ...overrides,
+        };
+        return (k: string) => cfg[k];
+    };
+
+    assert.equal(canUseQuickRegister(makeCfg()), true);
+    assert.equal(canUseQuickRegister(makeCfg({ 'server.login': false })), false);
+    assert.equal(canUseQuickRegister(makeCfg({ 'smtp.user': 'u', 'smtp.verify': true })), false);
+    assert.equal(canUseQuickRegister(makeCfg({ 'recaptcha.sitekey': 'site-key' })), false);
+    assert.equal(canUseQuickRegister(makeCfg({ 'turnstile.sitekey': 'cf-key' })), false);
+
+    assert.equal(mapCreateUserError({ name: 'UserAlreadyExistError' }).field, 'uname');
+    assert.equal(mapCreateUserError({ name: 'BlacklistedError' }).field, 'mail');
+    assert.ok(mapCreateUserError(new Error('unknown')).message.includes('注册未能完成'));
+
+    const sidRe = buildCaseInsensitiveExactRegex('S2026.01');
+    assert.equal(sidRe.test('s2026.01'), true);
+    assert.equal(sidRe.test('S2026.01'), true);
+    assert.equal(sidRe.test('S2026X01'), false);
+    assert.equal(sidRe.test('S2026.010'), false);
 });

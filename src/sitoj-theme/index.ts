@@ -175,6 +175,12 @@ async function portal(h: Handler, mode: 'home' | 'profile' | 'ranking') {
 export async function apply(ctx: Context) {
     installStylesheet(ctx, join(__dirname, 'frontend'));
     installSharing(ctx);
+    // 显式紧跟 installSharing 之后注册同事件钩子，确保先执行 sharing.ts 的源码鉴权与 sitSharedText 标记，再生成 sitoj_record 视图
+    ctx.on('handler/after/RecordDetail#get', (h: Handler) => {
+        if (h.request.json || h.request.query.classic === '1' || h.session.legacy) return;
+        h.UiContext.sit ||= { page: 'record_detail.html' };
+        recordDetailPage(h);
+    });
     installAccountEnhancements(ctx);
     installTeamJoin(ctx);
 
@@ -243,14 +249,13 @@ export async function apply(ctx: Context) {
             h.response.template = 'sitoj_help.html';
         }
         if (!h.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
-            h.UiContext.sit = { page };
+            h.UiContext.sit = { ...(h.UiContext.sit || {}), page };
             await pageFrame(h, page, h.response.body?.page_name || page.split('.')[0]);
             if (page === 'main.html') await welcome(h);
             if (page === 'user_detail.html') publicProfile(h);
             if (page === 'problem_statistics.html') statisticsPage(h);
             if (page === 'problem_main.html') await libraryPage(h);
             if (page === 'problem_detail.html') problemPage(h);
-            if (page === 'record_detail.html') recordDetailPage(h);
             if (page === 'training_main.html') await collection(h, 'training');
             if (page === 'contest_main.html') await collection(h, 'contest');
             if (page === 'homework_main.html') await collection(h, 'homework');
@@ -264,6 +269,7 @@ export async function apply(ctx: Context) {
         const problem = ['problem_detail.html', 'problem_files.html', 'problem_config.html', 'problem_edit.html'].includes(page)
             && !h.response.body?.tdoc && h.response.body?.pdoc;
         h.UiContext.sit = {
+            ...(h.UiContext.sit || {}),
             uid: h.user._id, team: h.domain.name, page, teams: h.url('home_domain'), home: h.url('homepage'),
             teaching: teaches(h.user) ? h.url('sitoj_teaching') : '',
             messages: h.url('home_messages'), mine: h.url('record_main', { query: { uidOrName: h.user._id } }),
@@ -312,7 +318,6 @@ export async function apply(ctx: Context) {
             if (page === 'domain_user.html') await memberPage(h);
             if (page === 'home_domain.html') await enhanceHomeDomainPage(h);
             if (page === 'record_main.html' && !h.request.query.fullStatus) await recordsPage(h);
-            if (page === 'record_detail.html') recordDetailPage(h);
             if (page === 'problem_edit.html') authoringPage(h);
             if (page === 'problem_import.html' && !h.response.body?.type) {
                 h.response.template = 'sitoj_import.html';

@@ -79,6 +79,19 @@
 
       <div class="problem-content typo richmedia" data-sj-statement>
         {{ p.statement|markdown|safe }}
+        {% if p.additionalFiles.length %}
+          <section class="sj-attachments" aria-label="附加文件">
+            <h3>附加文件</h3>
+            <div class="sj-attachment-list">
+              {% for f in p.additionalFiles %}
+                <a class="sj-attachment-item" href="{{ f.href }}">
+                  <span>{{ f.name }}</span>
+                  {% if f.size %}<small>{{ f.size }}</small>{% endif %}
+                </a>
+              {% endfor %}
+            </div>
+          </section>
+        {% endif %}
       </div>
 
       {% if p.hasEditor %}
@@ -140,7 +153,7 @@
             </div>
             <div class="sj-pretest-io">
               <label for="sj-input">测试输入</label>
-              <textarea name="input" id="sj-input" aria-label="测试输入" spellcheck="false" rows="3" placeholder="输入测试数据，或点击上方样例一键载入">{{ p.samples[0].input if p.samples.length else '' }}</textarea>
+              <textarea name="input" id="sj-input" aria-label="测试输入" spellcheck="false" rows="3" placeholder="输入测试数据，或点击上方样例填入">{{ p.samples[0].input if p.samples.length else '' }}</textarea>
               <div class="sj-expected-preview" data-expected-preview {% if not p.samples.length or not p.samples[0].output %}hidden{% endif %}>
                 <span>预期输出</span>
                 <pre data-expected-text>{{ p.samples[0].output if p.samples.length else '' }}</pre>

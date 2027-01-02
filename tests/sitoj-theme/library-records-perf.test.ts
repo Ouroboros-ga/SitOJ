@@ -42,7 +42,7 @@ const registration = registerHooks({
         return next(name, context);
     },
 });
-const { buildRecordFilterOptions, recordDetailPage } = await import('../../src/sitoj-theme/lib/records');
+const { buildRecordFilterOptions, formatJudgeMessage, recordDetailPage } = await import('../../src/sitoj-theme/lib/records');
 registration.deregister();
 
 test('parseDifficultyFilter supports intuitive tiers and stays backward-compatible with 0~10', () => {
@@ -231,4 +231,43 @@ test('recordDetailPage preserves sharing.ts code stripping and disables download
     assert.equal(sharedH.response.body.sitojRecord.hasCode, true);
     assert.equal(sharedH.response.body.sitojRecord.downloadHref, '');
     assert.ok(sharedH.response.body.sitojRecord.highlightedCode.includes('sj-tok-kw'));
+});
+
+test('recordDetailPage normalizes socketUrl leading slash and interpolates testCase message params', () => {
+    assert.equal(
+        formatJudgeMessage({ message: 'Expected {0}, found {1}', params: ['10', '20'] }),
+        'Expected 10, found 20',
+    );
+    assert.equal(
+        formatJudgeMessage({ message: 'wa_msg', params: [3] }, (k) => (k === 'wa_msg' ? '第 {0} 行错误' : k)),
+        '第 3 行错误',
+    );
+
+    const h = {
+        domain: { _id: 'course', name: '程序设计', sitojSharing: { enabled: false } },
+        user: { _id: 2, hasPerm: () => false },
+        translate: (k: string) => k,
+        UiContext: { sit: {}, socketUrl: 'd/course/record-detail-conn?rid=65f000000000000000000010' },
+        url: (route: string) => `/${route}`,
+        response: {
+            template: 'record_detail.html',
+            body: {
+                rdoc: {
+                    _id: '65f000000000000000000010',
+                    uid: 2,
+                    pid: 1001,
+                    status: 20,
+                    lang: 'cc.cc17',
+                    code: 'int main(){}',
+                    compilerTexts: [],
+                    testCases: [{ id: 1, status: 2, message: { message: 'Diff at token {0}: {1}', params: [5, 'EOF'] } }],
+                },
+                pdoc: { docId: 1001, pid: 'P1001', title: 'A+B' },
+                udoc: { _id: 2, uname: 'student2' },
+            },
+        },
+    };
+    recordDetailPage(h as any);
+    assert.equal(h.UiContext.sit.recordDetail.wsUrl, '/d/course/record-detail-conn?rid=65f000000000000000000010');
+    assert.equal(h.response.body.sitojRecord.cases[0].message, 'Diff at token 5: EOF');
 });

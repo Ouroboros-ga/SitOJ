@@ -1,7 +1,7 @@
 import { ContestModel, DomainModel, PERM, PRIV, SettingModel, moment, type Handler } from 'hydrooj';
 import { scopeFor, canSeeEventCode, canReviewCode } from './sharing';
 import { pending, verdict, verdicts } from './verdict';
-import { beginnerDiagnosis, formatMemoryKb, formatTimeMs, parseCompileErrorLines } from './workspace-core';
+import { beginnerDiagnosis, formatMemoryKb, formatTimeMs, normalizeWsBase, parseCompileErrorLines } from './workspace-core';
 import { highlightCode } from './code-highlight';
 
 export interface EventFilterSource {
@@ -192,6 +192,27 @@ export async function recordsPage(h: Handler) {
 }
 
 /**
+ * 格式化 Hydro 测试点消息，支持字符串或带 {0}/{1} 占位符的 { message, params } 对象。
+ */
+export function formatJudgeMessage(
+    raw: unknown,
+    translate?: (key: string) => string,
+): string {
+    if (typeof raw === 'string') return raw;
+    if (!raw || typeof raw !== 'object') return '';
+    const obj = raw as { message?: unknown; params?: unknown };
+    if (typeof obj.message !== 'string' || !obj.message) return '';
+    const base = typeof translate === 'function' ? translate(obj.message) || obj.message : obj.message;
+    if (!Array.isArray(obj.params) || !obj.params.length) return base;
+    return base.replace(/\{(\d+)\}/g, (match, idxStr) => {
+        const idx = Number(idxStr);
+        return idx >= 0 && idx < obj.params.length && obj.params[idx] !== undefined && obj.params[idx] !== null
+            ? String(obj.params[idx])
+            : match;
+    });
+}
+
+/**
  * 重构提交详情页（sitoj_record.html）：
  * 严格承接 lib/sharing.ts 已经鉴权过滤后的 rdoc（绝不绕过共享权限重读源码）。
  */
@@ -211,16 +232,15 @@ export function recordDetailPage(h: Handler) {
         time?: number;
         memory?: number;
         score?: number;
-        message?: string | { message?: string };
+        message?: string | { message?: string; params?: unknown[] };
     }> = Array.isArray(rdoc.testCases) ? rdoc.testCases : [];
+    const translator = typeof h.translate === 'function' ? h.translate.bind(h) : undefined;
 
     let failedCaseIndex: number | undefined;
     const cases = rawCases.map((tc, index) => {
         const num = typeof tc.id === 'number' && tc.id > 0 ? tc.id : index + 1;
         if (!failedCaseIndex && tc.status !== 1) failedCaseIndex = num;
-        const msg = typeof tc.message === 'string'
-            ? tc.message
-            : (tc.message && typeof tc.message.message === 'string' ? tc.message.message : '');
+        const msg = formatJudgeMessage(tc.message, translator);
         return {
             index: num,
             subtaskId: tc.subtaskId,
@@ -284,7 +304,9 @@ export function recordDetailPage(h: Handler) {
     });
     const classicHref = h.url('record_detail', { rid, query: { classic: 1 } });
     const downloadHref = canDownload ? h.url('record_detail', { rid, query: { download: 'true' } }) : '';
-    const wsUrl = h.UiContext.socketUrl || ('/d/' + encodeURIComponent(h.domain._id) + '/record-detail-conn?rid=' + encodeURIComponent(rid));
+    const rawSocket = h.UiContext.socketUrl || ('/d/' + encodeURIComponent(h.domain._id) + '/record-detail-conn?rid=' + encodeURIComponent(rid));
+    const wsBase = normalizeWsBase(rawSocket);
+    const wsUrl = `${wsBase}?rid=${encodeURIComponent(rid)}`;
 
     d.sitojRecord = {
         rid,

@@ -14,12 +14,23 @@ export interface DomainJoinSettingsLike {
     expire?: Date | string | number | null;
 }
 
+export interface RawHydroDomainDoc {
+    _id: string;
+    name: string;
+    bulletin?: string;
+    owner?: number;
+    _join?: DomainJoinSettingsLike | null;
+    joinSettings?: DomainJoinSettingsLike | null;
+    roles?: Record<string, unknown>;
+}
+
 export interface DomainCandidate {
     _id: string;
     name: string;
     bulletin?: string;
     owner?: number;
     joinSettings?: DomainJoinSettingsLike | null;
+    roles?: Record<string, unknown>;
 }
 
 export type InviteCodeResolution =
@@ -34,6 +45,66 @@ export interface DiscoverableTeamCard {
     summary: string;
     needsCode: boolean;
     joined: boolean;
+}
+
+/**
+ * 将 HydroOJ 5.1.5 真实数据库文档（_join 字段）规范化为统一的 DomainCandidate。
+ */
+export function normalizeDomainCandidate(
+    doc: RawHydroDomainDoc,
+    resolvedJoinSettings?: DomainJoinSettingsLike | null,
+): DomainCandidate {
+    return {
+        _id: doc._id,
+        name: doc.name,
+        bulletin: doc.bulletin,
+        owner: doc.owner,
+        joinSettings: resolvedJoinSettings ?? doc._join ?? doc.joinSettings ?? null,
+        roles: doc.roles,
+    };
+}
+
+/**
+ * 从 DomainModel.getDictUserByDomainId 的结果中仅提取 join === true 的有效已加入团队 ID。
+ * 已退队或被移出团队（join: false）的记录不计为已加入。
+ */
+export function extractJoinedDomainIds(
+    joinedDict?: Record<string, { join?: boolean; role?: string } | null | undefined> | null,
+): Set<string> {
+    const ids = new Set<string>(['system']);
+    if (!joinedDict) return ids;
+    for (const [domainId, entry] of Object.entries(joinedDict)) {
+        if (entry?.join === true) {
+            ids.add(domainId);
+        }
+    }
+    return ids;
+}
+
+/**
+ * 判断用户在目标团队是否处于被封禁/停用状态（防止通过邀请码或公开加入覆盖封禁角色）。
+ */
+export function isUserBannedInDomain(
+    entry?: { role?: string; join?: boolean } | null,
+): boolean {
+    if (!entry) return false;
+    const role = typeof entry.role === 'string' ? entry.role.trim().toLowerCase() : '';
+    return role === 'banned';
+}
+
+/**
+ * 校验加入配置中的目标角色是否存在于团队角色表中，非法或 banned 角色回退为 default。
+ */
+export function resolveSafeJoinRole(
+    desiredRole: unknown,
+    validRoleIds: Iterable<string>,
+): string {
+    const valid = new Set(Array.from(validRoleIds).map((r) => String(r)));
+    const candidate = typeof desiredRole === 'string' ? desiredRole.trim() : '';
+    if (candidate && candidate.toLowerCase() !== 'banned' && valid.has(candidate)) {
+        return candidate;
+    }
+    return valid.has('default') ? 'default' : (Array.from(valid).find((r) => r !== 'banned' && r !== 'guest') || 'default');
 }
 
 export function isJoinSettingsActive(settings?: DomainJoinSettingsLike | null, now = Date.now()): boolean {

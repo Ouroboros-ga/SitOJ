@@ -1,4 +1,5 @@
 import { pending, verdict, verdicts } from '../lib/verdict';
+import { normalizeWsBase } from '../lib/workspace-core';
 import { element, link } from './dom';
 import { watchRecordLive } from './judge';
 import type { Site } from './portal';
@@ -69,7 +70,7 @@ function enhanceRecordDetailPage(site: Site, detailRoot: HTMLElement) {
     if (meta?.isPending && meta.rid && meta.detailUrl) {
         const verdictEl = detailRoot.querySelector<HTMLElement>('[data-record-verdict]');
         const progressEl = detailRoot.querySelector<HTMLElement>('[data-record-progress]');
-        const wsBase = meta.wsUrl?.split('?')[0];
+        const wsBase = normalizeWsBase(meta.wsUrl);
         void watchRecordLive(meta.detailUrl, meta.rid, wsBase, (rdoc) => {
             if (verdictEl) verdictEl.textContent = verdict(rdoc.status);
             if (progressEl && typeof rdoc.progress === 'number') {
