@@ -268,7 +268,7 @@ test('watchRecordLive returns final record when WebSocket finishes ahead of poll
         },
     );
 
-    assert.equal(capturedWsUrl, 'ws://10.12.0.194:23333/d/system/record-detail-conn?rid=abc123');
+    assert.equal(capturedWsUrl, 'ws://10.12.0.194:23333/d/system/record-detail-conn?rid=abc123&noTemplate=1');
     assert.ok(result !== null, 'WS 终态不得返回 null');
     assert.equal(result.status, 1);
     assert.equal(result.testCases?.[0]?.message, '42');

@@ -171,7 +171,8 @@ export async function watchRecordLive(
         try {
             const proto = deps.locationProto || (typeof location !== 'undefined' && location.protocol === 'https:' ? 'wss:' : 'ws:');
             const host = deps.locationHost || (typeof location !== 'undefined' ? location.host : '');
-            const wsUrl = `${proto}//${host}${normalizedBase}?rid=${encodeURIComponent(rid)}`;
+            // Hydro sends rendered HTML fragments by default. Request the record for sample comparison.
+            const wsUrl = `${proto}//${host}${normalizedBase}?rid=${encodeURIComponent(rid)}&noTemplate=1`;
             ws = wsFactory(wsUrl);
             ws.onmessage = (ev) => {
                 if (finished) return;
