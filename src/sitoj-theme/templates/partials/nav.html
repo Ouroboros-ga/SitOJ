@@ -2,6 +2,7 @@
 {% set nodes = overrideNav|default(ui.getNodes('Nav')) %}
 {% set tabs = {homepage:'首页',problem_main:'题库',training_main:'题单',homework_main:'作业',contest_main:'比赛',home_domain:'团队',ranking:'排行榜'} %}
 {% set current = UiContext.sit.page|default(page_name + '.html') %}
+{% set teamSwitch = UiContext.sit.teamSwitch or {} %}
 {% macro tab(name,label,active) %}
   <li class="nav__list-item"><a class="nav__item{% if active %} nav--active{% endif %}" {% if active %}aria-current="page"{% endif %} href="{{ url(name) }}">{{ label }}</a></li>
 {% endmacro %}
@@ -43,8 +44,8 @@
       <li class="nav__list-item" data-dropdown-pos="bottom right" data-dropdown-custom-class="nav__dropdown" data-dropdown-target="#menu-nav-domain" data-dropdown-disabledconstrainToWindow data-dropdown-trigger-desktop-only>
         <a class="nav__item sj-team-name" href="{{ url('home_domain') }}" title="{{ handler.domain.name }}">{{ handler.domain.name }} <span class="icon icon-expand_more"></span></a>
         <ol class="dropdown-target menu" id="menu-nav-domain">
-          {{ link(url('homepage',domainId='system'),'全校','web') }}
-          {% for d in handler.user.domains %}{% if d._id != 'system' %}{{ link(url('homepage',domainId=d._id),d.name) }}{% endif %}{% endfor %}
+          {{ link(teamSwitch.system or url('homepage',domainId='system'),'全校','web') }}
+          {% for d in handler.user.domains %}{% if d._id != 'system' %}{{ link(teamSwitch[d._id] or url('homepage',domainId=d._id),d.name) }}{% endif %}{% endfor %}
           <li class="menu__seperator"></li>{{ link(url('home_domain'),'我的团队','wrench') }}
         </ol>
       </li>

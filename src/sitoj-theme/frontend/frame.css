@@ -142,6 +142,24 @@ body.sj-has-search .omnibar-toggle {display:none}
 .sj-shortcuts,.sj-join {display:flex;align-items:center;gap:17px;flex-wrap:wrap}
 .sj-shortcuts {border-block:1px solid var(--sitoj-border);padding:12px 0;font-size:13px}
 .sj-join {margin-bottom:16px}
+.sj-join-panel {display:grid;gap:12px}
+.sj-join-code-form {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0}
+.sj-join-code-form label {display:flex;align-items:center;gap:10px;flex:1 1 280px;margin:0;color:var(--sitoj-ink);font-size:14px}
+.sj-join-code-form input {flex:1 1 200px;min-width:0}
+.sj-join-code-form [role=alert] {flex-basis:100%;margin:0;color:var(--sitoj-error,#c23b22);font-size:13px}
+.sj-join-by-id {font-size:13px;color:var(--sitoj-ink-muted);border-top:1px solid var(--sitoj-border);padding-top:10px}
+.sj-join-by-id form {margin-top:10px;justify-content:flex-start}
+.sj-discover-section {display:grid;gap:16px}
+.sj-discover-head {flex-wrap:wrap;gap:12px}
+.sj-discover-search {gap:8px;flex-wrap:wrap}
+.sj-discover-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:14px}
+.sj-discover-card {display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:12px;border:1px solid var(--sitoj-border);background:var(--sitoj-surface-subtle)}
+.sj-discover-card h3 {font-size:15px;margin:0}
+.sj-discover-desc {margin:0;font-size:13px;color:var(--sitoj-ink-muted);line-height:1.6}
+.sj-discover-actions {margin-top:auto;padding-top:6px;border-top:1px solid var(--sitoj-border)}
+.sj-team-pill {display:inline-block;margin:3px 0;padding:2px 8px;border-radius:5px;font-size:12px;background:var(--sitoj-primary-soft);color:var(--sitoj-primary)}
+.sj-field-note {margin:-10px 0 12px;font-size:12px;color:var(--sitoj-ink-muted)}
+.sj-form-alert {margin:0 0 14px;padding:10px 12px;border-radius:8px;background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.28);color:var(--sitoj-error,#b91c1c)!important;font-size:13px}
 .sj-join label,.sj-compact label {display:flex;align-items:center;gap:12px}
 .sj-compact form {display:grid;justify-items:start;gap:18px;margin-top:18px}
 .sj-compact [role=alert] {color:var(--sitoj-error);margin:0}

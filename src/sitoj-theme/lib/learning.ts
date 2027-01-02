@@ -12,66 +12,196 @@ export function eventState(event: { beginAt: Date; endAt: Date; rule: string; pe
     return '进行中';
 }
 
-/** Combine only homework visible to the viewer in each joined course. */
-export async function courseWork(h: Handler) {
-    const { q, page } = h.response.body;
-    const courses = (await memberships(h)).filter(g => g.user.hasPerm(PERM.PERM_VIEW_HOMEWORK));
+type CrossKind = 'homework' | 'contest' | 'training';
+
+/**
+ * 在全校 system 域下统一提供「作业 / 比赛 / 题单」跨团队聚合视图：
+ * - 默认汇总当前用户已加入的全部团队（含全校公共），并附带来源团队标签；
+ * - 支持一键切换「全部已加入团队 / 仅全校公共」以及直达任意已加入课程团队。
+ */
+export async function crossTeamCollection(h: Handler, kind: CrossKind) {
+    const q = String(h.response.body?.q ?? h.request.query.q ?? '');
+    const page = Math.max(1, Math.floor(Number(h.response.body?.page ?? h.request.query.page)) || 1);
+    const perm = kind === 'homework'
+        ? PERM.PERM_VIEW_HOMEWORK
+        : kind === 'contest'
+            ? PERM.PERM_VIEW_CONTEST
+            : PERM.PERM_VIEW_TRAINING;
+    const createPerm = kind === 'homework'
+        ? PERM.PERM_CREATE_HOMEWORK
+        : kind === 'contest'
+            ? PERM.PERM_CREATE_CONTEST
+            : PERM.PERM_CREATE_TRAINING;
+    const titleMap = { homework: '作业', contest: '比赛', training: '题单' } as const;
+    const createLabelMap = { homework: '布置作业', contest: '创建比赛', training: '新建题单' } as const;
+
+    const courses = (await memberships(h)).filter((g) => g.user.hasPerm(perm));
     const now = Date.now();
     const take = 20;
     const phase = String(h.request.query.phase || '');
+    const rule = String(h.request.query.rule || '');
     const nowAt = new Date(now);
-    const match = {
-        '未开始': { beginAt: { $gt: nowAt } },
-        '进行中': { beginAt: { $lte: nowAt }, penaltySince: { $gt: nowAt } },
-        '补交中': { penaltySince: { $lte: nowAt }, endAt: { $gt: nowAt } },
-        '已截止': { endAt: { $lte: nowAt } },
-    };
-    const search = String(q || '').trim().slice(0, 120);
+    const search = q.trim().slice(0, 120);
     const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // Retrieve at most a page prefix per source, then merge and paginate once.
     const limit = Math.min(10000, page * take + 1);
+
+    const routeName = `${kind}_main`;
+    const publicOnlyHref = h.url(routeName, { domainId: 'system', query: { here: 1 } });
+    const allTeamsHref = h.url(routeName, { domainId: 'system' });
+
+    if (kind === 'training') {
+        const sections = await Promise.all(courses.map(async ({ id, name }) => {
+            const plans = await TrainingModel.getMulti(id, {
+                ...(search ? { title: new RegExp(escaped, 'i') } : {}),
+            }).sort({ pin: -1, _id: -1 }).limit(limit).toArray();
+            return plans.map((plan) => ({ plan, id, name: id === 'system' ? '全校公共' : name }));
+        }));
+        const allPlans = sections.flat().sort((a, b) =>
+            (b.plan.pin || 0) - (a.plan.pin || 0) || String(b.plan.docId).localeCompare(String(a.plan.docId)));
+        const selection = allPlans.slice((page - 1) * take, page * take);
+        const statuses = (await Promise.all(courses.map(async ({ id }) => {
+            const ids = selection.filter((r) => r.id === id).map((r) => r.plan.docId);
+            if (!ids.length) return [];
+            return TrainingModel.getMultiStatus(id, { uid: h.user._id, docId: { $in: ids } }).toArray();
+        }))).flat();
+
+        const items = selection.map(({ plan: t, id, name }) => {
+            const s = statuses.find((item) => String(item.docId) === String(t.docId));
+            const total = TrainingModel.getPids(t.dag).length;
+            const done = s?.donePids?.length || 0;
+            return {
+                title: t.title,
+                href: h.url('training_detail', { tid: t.docId, domainId: id }),
+                group: name,
+                total,
+                done,
+                meta: `${t.dag.length} 个章节`,
+                state: !s?.enroll ? '未参加' : total && done >= total ? '已完成' : '进行中',
+            };
+        });
+
+        const href = (n: number) => h.url(routeName, { query: { ...(q ? { q } : {}), page: n } });
+        h.response.template = 'sitoj_collection.html';
+        h.response.body = {
+            page_name: routeName, kind, title: titleMap[kind], q, items,
+            createLabel: createLabelMap[kind],
+            create: h.user.hasPerm(createPerm) && h.url('training_create'),
+            previous: page > 1 && href(page - 1),
+            next: allPlans.length > page * take && href(page + 1),
+            crossTeam: true,
+            scopeTabs: [
+                { label: '全部已加入团队', href: allTeamsHref, active: true },
+                { label: '仅全校公共', href: publicOnlyHref, active: false },
+            ],
+            courses: courses
+                .filter((g) => g.id !== 'system')
+                .map((g) => ({ name: g.name, href: h.url(routeName, { domainId: g.id, query: { here: 1 } }) })),
+        };
+        return;
+    }
+
+    const homework = kind === 'homework';
+    const match = homework
+        ? {
+            未开始: { beginAt: { $gt: nowAt } },
+            进行中: { beginAt: { $lte: nowAt }, penaltySince: { $gt: nowAt } },
+            补交中: { penaltySince: { $lte: nowAt }, endAt: { $gt: nowAt } },
+            已截止: { endAt: { $lte: nowAt } },
+        }
+        : {
+            即将开始: { beginAt: { $gt: nowAt } },
+            进行中: { beginAt: { $lte: nowAt }, endAt: { $gt: nowAt } },
+            已结束: { endAt: { $lte: nowAt } },
+        };
+    const allowedContestRules = Object.keys(ContestModel.RULES).filter((k) => !ContestModel.RULES[k].hidden);
+
     const sections = await Promise.all(courses.map(async ({ user, id, name }) => {
         const uid = user._id;
+        const seeHidden = user.hasPerm(homework ? PERM.PERM_VIEW_HIDDEN_HOMEWORK : PERM.PERM_VIEW_HIDDEN_CONTEST);
+        const ruleFilter = homework
+            ? 'homework'
+            : (rule && allowedContestRules.includes(rule) ? rule : { $in: allowedContestRules });
         const events = await ContestModel.getMulti(id, {
-            rule: 'homework',
-            ...(user.hasPerm(PERM.PERM_VIEW_HIDDEN_HOMEWORK) ? {} : { $or: [
-                { owner: uid }, { maintainer: uid }, { assign: { $size: 0 } }, { assign: { $in: user.group || [] } },
-            ] }),
+            rule: ruleFilter,
+            ...(seeHidden ? {} : {
+                $or: [
+                    { owner: uid }, { maintainer: uid }, { assign: { $size: 0 } }, { assign: { $in: user.group || [] } },
+                ],
+            }),
             ...(Object.hasOwn(match, phase) ? match[phase as keyof typeof match] : {}),
             ...(search ? { title: new RegExp(escaped, 'i') } : {}),
-        }).sort({ penaltySince: -1, endAt: -1, _id: -1 }).limit(limit).toArray();
-        return events.map(event => ({ event, name, id }));
+        }).sort(homework ? { penaltySince: -1, endAt: -1, _id: -1 } : { beginAt: -1, _id: -1 }).limit(limit).toArray();
+        return events.map((event) => ({ event, name: id === 'system' ? '全校公共' : name, id }));
     }));
-    const results = sections.flat().sort((a, b) =>
-        +b.event.penaltySince - +a.event.penaltySince || +b.event.endAt - +a.event.endAt);
+
+    const results = sections.flat().sort((a, b) => (
+        homework
+            ? (+b.event.penaltySince - +a.event.penaltySince || +b.event.endAt - +a.event.endAt)
+            : (+b.event.beginAt - +a.event.beginAt || +b.event.endAt - +a.event.endAt)
+    ));
     const selection = results.slice((page - 1) * take, page * take);
     const statuses = (await Promise.all(courses.map(async ({ id }) => {
-        const ids = selection.filter(r => r.id === id).map(r => r.event.docId);
+        const ids = selection.filter((r) => r.id === id).map((r) => r.event.docId);
         if (!ids.length) return [];
         return ContestModel.getMultiStatus(id, { uid: h.user._id, docId: { $in: ids } })
-            .project({ docId: 1, detail: 1, penaltyScore: 1, score: 1, journal: { $slice: 1 } }).toArray();
+            .project({ docId: 1, detail: 1, penaltyScore: 1, score: 1, attend: 1, journal: { $slice: 1 } }).toArray();
     }))).flat();
+
     const items = selection.map(({ event: t, name, id }) => {
-        const s = statuses.find(item => String(item.docId) === String(t.docId));
-        const done = t.pids.filter(pid => s?.detail?.[pid]?.status === STATUS.STATUS_ACCEPTED).length;
+        const s = statuses.find((item) => String(item.docId) === String(t.docId));
+        if (homework) {
+            const done = t.pids.filter((pid) => s?.detail?.[pid]?.status === STATUS.STATUS_ACCEPTED).length;
+            return {
+                title: t.title, href: h.url('homework_detail', { tid: t.docId, domainId: id }),
+                group: name, total: t.pids.length, done, state: eventState(t, now),
+                meta: '作业截止时间 ' + localDate(t.penaltySince || t.endAt)
+                    + (t.penaltySince < t.endAt ? '　补交截止时间 ' + localDate(t.endAt) : ''),
+                result: s?.journal?.length || Object.keys(s?.detail || {}).length ? `${s?.penaltyScore ?? s?.score ?? 0} 分` : '未提交',
+                order: t.endAt.getTime() <= now ? Infinity : Math.max(+t.penaltySince, now),
+            };
+        }
         return {
-            title: t.title, href: h.url('homework_detail', { tid: t.docId, domainId: id }),
-            group: name, total: t.pids.length, done, state: eventState(t, now),
-            meta: '作业截止时间 ' + localDate(t.penaltySince || t.endAt)
-                + (t.penaltySince < t.endAt ? '　补交截止时间 ' + localDate(t.endAt) : ''),
-            result: s?.journal?.length || Object.keys(s?.detail || {}).length ? `${s?.penaltyScore ?? s?.score ?? 0} 分` : '未提交',
-            order: t.endAt.getTime() <= now ? Infinity : Math.max(+t.penaltySince, now),
+            title: t.title, href: h.url('contest_detail', { tid: t.docId, domainId: id }),
+            group: name, total: 0, done: 0, state: eventState(t, now),
+            meta: h.translate(ContestModel.RULES[t.rule]?.TEXT || t.rule) + '　' + localDate(t.beginAt) + ' 至 ' + localDate(t.endAt),
+            result: ContestModel.isLocked(t) ? '已封榜' : s?.attend ? '已报名' : '',
+            order: t.endAt.getTime() <= now ? Infinity : +t.beginAt,
         };
     }).sort((a, b) => a.order - b.order);
-    const href = (n: number) => h.url('homework_main', { query: { q, page: n, ...(phase ? { phase } : {}) } });
+
+    const href = (n: number) => h.url(routeName, {
+        query: {
+            ...(q ? { q } : {}),
+            page: n,
+            ...(phase ? { phase } : {}),
+            ...(rule ? { rule } : {}),
+        },
+    });
+
     h.response.template = 'sitoj_collection.html';
     h.response.body = {
-        page_name: 'homework_main', kind: 'homework', title: '作业', q, items, phase,
-        phases: Object.keys(match), createLabel: '布置作业',
-        create: h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK) && h.url('homework_create'),
-        previous: page > 1 && href(page - 1), next: results.length > page * take && href(page + 1),
-        courses: courses.map(g => ({ name: g.name, href: h.url('homework_main', { domainId: g.id, query: { here: 1 } }) })),
+        page_name: routeName, kind, title: titleMap[kind], q, items, phase, rule,
+        phases: Object.keys(match),
+        rules: !homework ? allowedContestRules.map((key) => ({ key, name: h.translate(ContestModel.RULES[key].TEXT) })) : [],
+        createLabel: createLabelMap[kind],
+        create: h.user.hasPerm(createPerm) && h.url(kind + '_create'),
+        reset: allTeamsHref,
+        previous: page > 1 && href(page - 1),
+        next: results.length > page * take && href(page + 1),
+        crossTeam: true,
+        scopeTabs: [
+            { label: '全部已加入团队', href: allTeamsHref, active: true },
+            { label: '仅全校公共', href: publicOnlyHref, active: false },
+        ],
+        courses: courses
+            .filter((g) => g.id !== 'system')
+            .map((g) => ({ name: g.name, href: h.url(routeName, { domainId: g.id, query: { here: 1 } }) })),
     };
+}
+
+/** Combine only homework visible to the viewer in each joined course. */
+export async function courseWork(h: Handler) {
+    return crossTeamCollection(h, 'homework');
 }
 
 export async function trainingEditor(h: Handler) {

@@ -1,5 +1,6 @@
 import { Handler, PERM, PRIV } from 'hydrooj';
 import { memberships } from './dashboard';
+import { mapPathForDomainSwitch } from './teams-core';
 
 // A personal training list is part of Hydro's default student permissions.
 export function teaches(user: Pick<Handler['user'], 'hasPerm'>) {
@@ -39,6 +40,34 @@ export async function pageFrame(h: Handler, template: string, page: string) {
     const p = h.response.body?.pdoc;
     const active = teachingPages[key] || (h.request.query.manage === '1' &&
         /^(problem|training|contest|homework)_main$/.test(key) ? key.split('_')[0] : '');
+
+    // 为顶栏切队菜单预计算「保留当前模块路径」的跳转链接
+    if (h.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+        const currentPath = h.request.path || '/';
+        const manageMode = Boolean(active);
+        const domains = Array.isArray((h.user as { domains?: Array<{ _id: string; name: string }> }).domains)
+            ? (h.user as { domains: Array<{ _id: string; name: string }> }).domains
+            : [];
+        const switchTargets: Record<string, string> = {
+            system: mapPathForDomainSwitch(currentPath, {
+                targetDomainId: 'system',
+                canTeachTarget: h.domain._id === 'system' ? teaches(h.user) : false,
+                canManageTarget: h.domain._id === 'system' ? h.user.hasPerm(PERM.PERM_EDIT_DOMAIN) : false,
+                manageMode,
+            }),
+        };
+        for (const d of domains) {
+            if (!d?._id || d._id === 'system') continue;
+            switchTargets[d._id] = mapPathForDomainSwitch(currentPath, {
+                targetDomainId: d._id,
+                canTeachTarget: d._id === h.domain._id ? teaches(h.user) : Boolean(site.teaching),
+                canManageTarget: d._id === h.domain._id ? h.user.hasPerm(PERM.PERM_EDIT_DOMAIN) : false,
+                manageMode,
+            });
+        }
+        site.teamSwitch = switchTargets;
+    }
+
     if (active && site.teaching) {
         const items: [string, string, string, string, bigint?][] = [
             ['desk', '教学工作台', 'sitoj_teaching', 'grid'],

@@ -2,16 +2,54 @@
 {% block content %}
 <div class="sj sj-compact">
   <header class="sj-line sj-heading"><h1>加入团队</h1><a href="{{ url('home_domain') }}">我的团队</a></header>
-  <section class="sj-card">
-    <h2>{{ domainInfo.name }}</h2><div class="sj-summary">负责人　{{ user.render_inline(domainInfo.owner) }}</div>
-    {% if domainInfo.bulletin %}<div class="typo">{{ domainInfo.bulletin|markdown }}</div>{% endif %}
-    <form method="post" data-sj-join data-sitoj-guard="off">
-      {% if joinSettings.method == model.domain.JOIN_METHOD_CODE %}
-        <label>邀请码 <input type="text" name="code" value="{{ code }}" required autocomplete="off" autofocus></label>
+
+  {% if quickJoinMode %}
+    <section class="sj-card sj-stack">
+      {% if errorMessage %}
+        <p class="sj-form-alert" role="alert">{{ errorMessage }}</p>
       {% endif %}
-      <input type="hidden" name="target" value="{{ target }}"><input type="hidden" name="redirect" value="{{ redirect }}">
-      <p role="alert" hidden></p><button class="sj-btn primary">加入团队</button>
-    </form>
-  </section>
+
+      {% if candidates and candidates.length > 1 %}
+        <div>
+          <h2>请选择要加入的团队</h2>
+          <p class="sj-meta">当前邀请码匹配到多个团队，点击对应团队即可加入。</p>
+        </div>
+        <div class="sj-stack">
+          {% for c in candidates %}
+            <div class="sj-line sj-item">
+              <div class="sj-grow">
+                <div class="sj-title">{{ c.name }}</div>
+                <div class="sj-meta">{{ c.id }}</div>
+              </div>
+              <form method="post" action="{{ quickJoinUrl }}" class="sj-inline-form">
+                <input type="hidden" name="target" value="{{ c.id }}">
+                <input type="hidden" name="code" value="{{ code }}">
+                <button type="submit" class="sj-btn primary">加入此团队</button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <form method="post" action="{{ quickJoinUrl }}" data-sitoj-guard="off">
+          <label>邀请码
+            <input type="text" name="code" value="{{ code or '' }}" required autocomplete="off" autofocus placeholder="输入教师提供的邀请码">
+          </label>
+          <button type="submit" class="sj-btn primary">加入团队</button>
+        </form>
+      {% endif %}
+    </section>
+  {% else %}
+    <section class="sj-card">
+      <h2>{{ domainInfo.name }}</h2><div class="sj-summary">负责人　{{ user.render_inline(domainInfo.owner) }}</div>
+      {% if domainInfo.bulletin %}<div class="typo">{{ domainInfo.bulletin|markdown }}</div>{% endif %}
+      <form method="post" data-sj-join data-sitoj-guard="off">
+        {% if joinSettings.method == model.domain.JOIN_METHOD_CODE %}
+          <label>邀请码 <input type="text" name="code" value="{{ code }}" required autocomplete="off" autofocus></label>
+        {% endif %}
+        <input type="hidden" name="target" value="{{ target }}"><input type="hidden" name="redirect" value="{{ redirect }}">
+        <p role="alert" hidden></p><button class="sj-btn primary">加入团队</button>
+      </form>
+    </section>
+  {% endif %}
 </div>
 {% endblock %}

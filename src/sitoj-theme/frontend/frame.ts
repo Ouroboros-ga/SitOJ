@@ -207,13 +207,20 @@ export function initFrame() {
         };
         update();
     }
-    const entry = node.querySelector<HTMLFormElement>('.sj-join');
+    const entry = node.querySelector<HTMLElement>('.sj-join, .sj-join-panel');
     if (entry) {
-        entry.hidden = location.hash !== '#join';
+        if (entry.classList.contains('sj-join')) {
+            entry.hidden = location.hash !== '#join';
+        }
         node.querySelector('[data-join]')?.addEventListener('click', (e) => {
             e.preventDefault();
-            entry.hidden = !entry.hidden;
-            if (!entry.hidden) entry.querySelector('input')?.focus();
+            if (entry.classList.contains('sj-join')) {
+                entry.hidden = !entry.hidden;
+                if (!entry.hidden) entry.querySelector('input')?.focus();
+            } else {
+                entry.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                entry.querySelector<HTMLInputElement>('input[name=code]')?.focus();
+            }
         });
     }
     node.addEventListener('submit', e => {

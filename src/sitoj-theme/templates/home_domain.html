@@ -1,6 +1,6 @@
 {% extends "layout/basic.html" %}
 {% block content %}
-<div class="sj" data-view="teams">
+<div class="sj sj-stack" data-view="teams">
   <header class="sj-line sj-heading">
     <div><h1>{{ '团队列表' if handler.request.query.all else '我的团队' }}</h1></div>
     <div class="sj-line">
@@ -8,13 +8,27 @@
         {% set wizard = url('sitoj_team_wizard') %}
         <a href="{{ wizard if wizard and wizard != '#' else url('home_domain_create') }}" class="sj-btn">创建团队</a>
       {% endif %}
-      <a class="sj-btn primary" href="#join" data-join>加入团队</a>
+      <a class="sj-btn primary" href="#join" data-join>凭邀请码加入</a>
     </div>
   </header>
-  <form class="sj-card sj-join" id="join" action="{{ url('domain_join') }}" method="get">
-    <label>团队 ID <input name="target" required autocomplete="off" placeholder="输入教师提供的团队 ID"></label>
-    <button class="sj-btn primary">下一步</button>
-  </form>
+
+  <section class="sj-card sj-join-panel" id="join">
+    <form class="sj-join-code-form" action="{{ quickJoinUrl or url('domain_join') }}" method="post" data-sj-join data-sitoj-guard="off">
+      <label class="sj-grow">邀请码
+        <input name="code" type="text" required autocomplete="off" placeholder="输入教师发放的邀请码，自动识别并加入团队">
+      </label>
+      <button type="submit" class="sj-btn primary">加入团队</button>
+      <p role="alert" hidden></p>
+    </form>
+    <details class="sj-join-by-id">
+      <summary>按团队 ID 加入（兼容方式）</summary>
+      <form class="sj-line" action="{{ url('domain_join') }}" method="get">
+        <label>团队 ID <input name="target" required autocomplete="off" placeholder="输入团队 ID（如 c_2026_1）"></label>
+        <button class="sj-btn">下一步</button>
+      </form>
+    </details>
+  </section>
+
   <div class="sj-team-grid">
     {% for d in ddocs %}
       <section class="sj-card">
@@ -42,5 +56,53 @@
       </section>
     {% else %}<p class="sj-empty">还没有加入团队</p>{% endfor %}
   </div>
+
+  {% if discoverTeams is defined %}
+  <section class="sj-card sj-discover-section">
+    <div class="sj-line sj-discover-head">
+      <div>
+        <h2>发现公开与可加入团队</h2>
+        <span class="sj-meta">可直接搜索课程名称或简介，无需记忆团队 ID</span>
+      </div>
+      <form method="get" class="sj-line sj-discover-search">
+        <input type="search" name="q" value="{{ discoverQuery or '' }}" aria-label="搜索可加入团队" placeholder="搜索课程名、团队 ID 或简介">
+        <button type="submit" class="sj-btn">搜索</button>
+        {% if discoverQuery %}<a href="{{ url('home_domain') }}">重置</a>{% endif %}
+      </form>
+    </div>
+
+    {% if discoverTeams.length %}
+      <div class="sj-discover-grid">
+        {% for item in discoverTeams %}
+          <article class="sj-discover-card">
+            <div class="sj-line">
+              <div class="sj-grow">
+                <h3>{{ item.name }}</h3>
+                <span class="sj-meta">{{ item.id }}</span>
+              </div>
+              <span class="sj-meta-pill{% if not item.needsCode %} sj-ok{% endif %}">{{ '需邀请码' if item.needsCode else '公开加入' }}</span>
+            </div>
+            {% if item.summary %}<p class="sj-discover-desc">{{ item.summary }}</p>{% endif %}
+            <div class="sj-line sj-discover-actions">
+              {% if item.joined %}
+                <span class="sj-ok">已加入</span>
+                <a class="sj-btn" href="{{ item.enterHref }}">进入团队　→</a>
+              {% elif item.needsCode %}
+                <a class="sj-btn" href="{{ item.joinHref }}">凭邀请码加入</a>
+              {% else %}
+                <form method="post" action="{{ quickJoinUrl }}" class="sj-inline-form">
+                  <input type="hidden" name="target" value="{{ item.id }}">
+                  <button type="submit" class="sj-btn primary">加入团队</button>
+                </form>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="sj-empty">{{ '没有找到匹配的可加入团队。' if discoverQuery else '当前暂无对外开放加入的课程团队。' }}</p>
+    {% endif %}
+  </section>
+  {% endif %}
 </div>
 {% endblock %}
