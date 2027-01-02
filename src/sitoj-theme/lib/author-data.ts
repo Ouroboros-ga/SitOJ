@@ -26,49 +26,79 @@ export function configStamp(snapshot: Pick<Snapshot, 'files' | 'yaml'>) {
         .map(f => [f.name, f.size, f.etag, f.lastModified])]);
 }
 
+// A missing file is part of the baseline too: an intervening creation must
+// not turn an intended addition into an overwrite (including ZIP entries).
+export function assertFileVersions(baseline: DataFile[], current: DataFile[], names: string[]) {
+    const old = new Map(baseline.map(f => [f.name, f]));
+    const now = new Map(current.map(f => [f.name, f]));
+    const conflicts = [...new Set(names)].filter(name => {
+        const a = old.get(name);
+        const b = now.get(name);
+        return a?.size !== b?.size || a?.etag !== b?.etag || a?.lastModified !== b?.lastModified;
+    });
+    if (conflicts.length) throw new Error('其他窗口已修改测试文件：' + conflicts.join('、') + '。已保留本地草稿，请另开页面核对后再保存。');
+}
+
+export function withDraftFiles(files: DataFile[], baseline: DataFile[], dirty: Set<string>) {
+    const current = new Set(files.map(f => f.name));
+    return [...files, ...baseline.filter(f => dirty.has(f.name) && !current.has(f.name))];
+}
+
 type Upload = { file: File; entries: DataFile[]; config?: boolean };
 export async function saveTestData<T extends Snapshot, Target>(baseline: Snapshot, before: T, options: {
     check: boolean; yaml: string | null; uploads: Upload[]; deleted: string[];
     unchanged(): void;
     save(): Promise<Target>;
-    upload(target: Target, file: File, index: number): Promise<DataFile[]>;
-    remove(target: Target, names: string[]): Promise<void>;
+    upload(target: Target, file: File, index: number, fileBase: string): Promise<DataFile[]>;
+    remove(target: Target, names: string[], fileBase: string): Promise<void>;
     read(): Promise<T>;
     committed(state: Snapshot): void;
 }) {
     const { check, yaml, uploads, deleted, unchanged } = options;
     unchanged();
-    if (before.issue) throw new Error(before.issue);
+    const touched = [...deleted, ...uploads.flatMap(u => u.entries.map(f => f.name))];
+    assertFileVersions(baseline.files, before.files, touched);
+    const baseFor = (names: string[]) => {
+        const selected = new Set(names);
+        return JSON.stringify(baseline.files.filter(f => selected.has(f.name)));
+    };
+    const statementOnly = !check && !touched.length && yaml === null
+        && before.files.some(f => /^config\.ini$/i.test(f.name));
+    if (before.issue && !statementOnly) throw new Error(before.issue);
     if (check && !before.count) throw new Error('请添加测试点或上传数据包。');
     if (configStamp(baseline) !== configStamp(before) || (yaml === null) !== (before.yaml === null)) {
         throw new Error('其他窗口已修改评测配置，请先保留草稿并刷新页面核对。');
     }
     const target = await options.save();
     let expected: Snapshot = before;
+    // Only our own successful mutations advance the editor's version baseline.
+    // A read during recovery or a title-only save cannot confirm an open draft.
+    let confirmed = baseline;
     for (const [index, { file, entries, config }] of uploads.entries()) {
         unchanged();
-        const receipt = await options.upload(target, file, index);
+        const receipt = await options.upload(target, file, index, baseFor(entries.map(f => f.name)));
         const sizes = new Map(entries.map(f => [f.name, f.size]));
         if (!Array.isArray(receipt) || receipt.length !== sizes.size
             || receipt.some(f => sizes.get(f.name) !== f.size || !sizes.delete(f.name) || !(f.etag || f.lastModified))) {
             throw new Error('无法确认上传文件的版本，请核对后重试。');
         }
         expected = updateSnapshot(expected, receipt, [], config ? yaml : expected.yaml);
-        options.committed(expected);
+        confirmed = updateSnapshot(confirmed, receipt, [], config ? yaml : confirmed.yaml);
+        options.committed(confirmed);
     }
     unchanged();
     if (deleted.length) {
-        await options.remove(target, deleted);
+        await options.remove(target, deleted, baseFor(deleted));
         expected = updateSnapshot(expected, [], deleted);
-        options.committed(expected);
+        confirmed = updateSnapshot(confirmed, [], deleted);
+        options.committed(confirmed);
     }
     const actual = await options.read();
     unchanged();
-    if (actual.issue) throw new Error(actual.issue);
+    if (actual.issue && !statementOnly) throw new Error(actual.issue);
     if (!matchesSnapshot(expected, actual) || actual.yaml !== yaml || actual.count !== before.count) {
         throw new Error('服务器上的评测配置或测试数据已变化，请核对后重试。');
     }
-    options.committed(actual);
     return { actual, target };
 }
 

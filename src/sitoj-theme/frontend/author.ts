@@ -1,5 +1,5 @@
 import { authorSession, type authorTarget, composeSample, configYaml, nextCase } from '../lib/author-core';
-import { configStamp, type DataFile, matchesSnapshot, pendingRemovals, saveTestData, type Snapshot } from '../lib/author-data';
+import { configStamp, type DataFile, matchesSnapshot, pendingRemovals, saveTestData, type Snapshot, updateSnapshot, withDraftFiles } from '../lib/author-data';
 import { beginnerDiagnosis } from '../lib/workspace-core';
 import { pending, verdict } from '../lib/verdict';
 import { element, explain, link, request } from './dom';
@@ -147,6 +147,8 @@ export function author(data: Authoring) {
                         const file = await request(url.href);
                         if (typeof file.text !== 'string') throw new Error('请使用同名文件替换。');
                         if (deleting.has(name) || !edit.isConnected) return;
+                        if (file.version?.name !== name) throw new Error('未能确认文件版本。');
+                        saved = updateSnapshot(saved, [file.version]);
                         const area = editor(file.text);
                         edit.replaceWith(area);
                         area.focus();
@@ -256,6 +258,7 @@ export function author(data: Authoring) {
         body.set('id', session.target ? decodeURIComponent(new URL(session.target.files).pathname.split('/').at(-2)!) : '');
         body.set('manual', JSON.stringify(manual));
         body.set('deleted', JSON.stringify(deleted));
+        if (manual.length || deleted.length || zip) body.set('fileBase', JSON.stringify(saved.files));
         if (zip) body.set('file', zip);
         return post(data.plan, body, '无法核对测试文件，请稍后重试。');
     };
@@ -270,7 +273,7 @@ export function author(data: Authoring) {
             field('files').value = '';
             list.replaceChildren();
         }
-        showFiles(snapshot.files, local);
+        showFiles(committed ? snapshot.files : withDraftFiles(snapshot.files, saved.files, dirty), local);
         discarded.clear();
         if (!committed) {
             for (const area of existing.querySelectorAll<HTMLTextAreaElement>('textarea')) {
@@ -327,7 +330,7 @@ export function author(data: Authoring) {
             const zip = files.find(f => /\.zip$/i.test(f.name));
             const manual = files.filter(f => f !== zip).map(f => f.name);
             const before = await plan(manual, deleted, zip);
-            if (before.issue) throw new Error(before.issue);
+            if (before.issue && (check || files.length || deleted.length)) throw new Error(before.issue);
             const configName = before.files.find(f => /^config\.ya?ml$/.test(f.name))?.name || 'config.yaml';
             if (yaml && yaml !== before.yaml) files.unshift(new File([yaml], configName));
             const entries = (f: File) => f === zip ? before.archive : [{ name: f.name, size: f.size }];
@@ -349,13 +352,14 @@ export function author(data: Authoring) {
                         url => post(url, body, '保存失败，请核对题目编号和题面。'),
                         async url => (await request(url)).pdoc?.docId, remember);
                 },
-                upload: async (target, file, i) => {
+                upload: async (target, file, i, fileBase) => {
                     progress('题面已保存 · 正在上传 ' + file.name + '（' + (i + 1) + '/' + files.length + '）');
                     const upload = new FormData();
                     upload.set('operation', 'upload_file');
                     upload.set('type', 'testdata');
                     upload.set('filename', file.name.replace(/\.zip$/i, '.zip'));
                     upload.set('file', file);
+                    upload.set('fileBase', fileBase);
                     if (file === zip) upload.set('manual', JSON.stringify(manual));
                     if (file.name === configName) upload.set('configBase', configStamp(before));
                     const result = await post(target.files, upload, file.name === configName
@@ -363,9 +367,9 @@ export function author(data: Authoring) {
                         : file.name + ' 上传未完成或内容不一致，请核对后重试。');
                     return result.sjUploaded;
                 },
-                remove: async (target, names) => {
+                remove: async (target, names, fileBase) => {
                     lockDeleting(names);
-                    const remove = new URLSearchParams({ operation: 'delete_files', type: 'testdata' });
+                    const remove = new URLSearchParams({ operation: 'delete_files', type: 'testdata', fileBase });
                     names.forEach(name => remove.append('files', name));
                     await post(target.files, remove, '移除未完成，请核对文件清单后重试。');
                 },

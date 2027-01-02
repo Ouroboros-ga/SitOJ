@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-    canStartAuthor, caseIssue, exactFilename, inspectArchive, saveTestData, matchesSnapshot, pendingRemovals, updateSnapshot, validateNames,
+    assertFileVersions, withDraftFiles, canStartAuthor, caseIssue, exactFilename, inspectArchive, saveTestData, matchesSnapshot, pendingRemovals, updateSnapshot, validateNames,
 } from '../../src/sitoj-theme/lib/author-data.ts';
 
 const read = (name: string) => readFileSync('src/sitoj-theme/' + name, 'utf8');
@@ -164,4 +164,63 @@ test('successful configuration write becomes the retry baseline even if a later 
     });
     const { actual } = await saveTestData(baseline, baseline, retry.options);
     assert.equal(actual.yaml, initial.yaml);
+});
+test('same-length replacements block direct uploads, ZIP and deletes before any write', async () => {
+    const entries = [{ name: '2.in', size: 3 }];
+    const newer = updateSnapshot(initial, [{ ...initial.files[1], etag: 'in2' }]);
+    for (const mutation of [
+        { deleted: ['2.in', '2.out'] },
+        { uploads: [{ file: new File(['abc'], '2.in'), entries }] },
+        { uploads: [{ file: new File([], 'pair.zip'), entries: [...entries, initial.files[2]] }] },
+    ]) {
+        const { options, log } = workflow(mutation);
+        await assert.rejects(saveTestData(initial, newer, options), /其他窗口.*2\.in.*草稿/);
+        assert.deepEqual(log, []);
+    }
+    assert.throws(() => assertFileVersions(initial.files, [{ ...initial.files[1], lastModified: 'later' }], ['2.in']));
+    assert.throws(() => assertFileVersions([], newer.files, ['2.in']));
+    assert.throws(() => assertFileVersions(initial.files, [], ['2.in']));
+    assert.doesNotThrow(() => assertFileVersions(initial.files, newer.files, ['2.out']));
+    const remaining = withDraftFiles([], initial.files, new Set(['2.in']));
+    assert.deepEqual(remaining, [initial.files[1]]);
+});
+
+test('a change between preflight and upload or deletion still conflicts against the original baseline', async () => {
+    for (const deleting of [false, true]) {
+        let writes = 0;
+        const newer = updateSnapshot(initial, [{ ...initial.files[1], etag: 'in2' }]);
+        const mutate = (names: string[], fileBase: string) => {
+            assertFileVersions(JSON.parse(fileBase), newer.files, names);
+            writes++;
+        };
+        const { options } = workflow(deleting ? {
+            deleted: ['2.in', '2.out'], remove: async (_, names, base) => mutate(names, base),
+        } : {
+            uploads: [{ file: new File(['abc'], '2.in'), entries: [initial.files[1]] }],
+            upload: async (_, file, index, base) => mutate([file.name], base),
+        });
+        await assert.rejects(saveTestData(initial, initial, options), /其他窗口.*2\.in/);
+        assert.equal(writes, 0);
+    }
+});
+
+test('unrelated saves do not adopt a new version under an open text editor', async () => {
+    let baseline = initial;
+    const newer = updateSnapshot(initial, [{ ...initial.files[1], etag: 'in2' }]);
+    const { options } = workflow({ read: async () => newer, committed: state => { baseline = state; } });
+    await saveTestData(baseline, newer, options);
+    assert.equal(baseline.files[1].etag, 'in1');
+    assert.throws(() => assertFileVersions(baseline.files, newer.files, ['2.in']));
+});
+
+test('legacy INI statements save without changing assessment data, while data edits and judging stay guarded', async () => {
+    const legacy = { files: [{ name: 'config.ini', size: 99, etag: 'ini' }, initial.files[1]],
+        count: 0, yaml: null, issue: '请在原版高级配置中核对测试点。' };
+    const { log, options } = workflow({ yaml: null, read: async () => legacy });
+    await saveTestData(legacy, legacy, options);
+    assert.deepEqual(log, ['save']);
+    for (const changes of [{ check: true }, { deleted: ['2.in'] }, { yaml: 'time: 2s' }]) {
+        await assert.rejects(saveTestData(legacy, legacy, { ...options, ...changes }), /原版高级配置/);
+    }
+    assert.deepEqual(log, ['save']);
 });

@@ -1,10 +1,10 @@
 import { createRequire } from 'node:module';
-import { createHash, type Hash } from 'node:crypto';
+import { createHash, type Hash, randomUUID } from 'node:crypto';
 import { createReadStream, openAsBlob } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { type Context, Handler, OplogModel, PERM, PRIV, ProblemModel, SettingModel, StorageModel, Types, ValidationError, Zip } from 'hydrooj';
+import { type Context, Handler, OplogModel, PERM, PRIV, ProblemModel, SettingModel, StorageModel, Types, UserFacingError, ValidationError, Zip } from 'hydrooj';
 import { comparisons, configYaml, readLimits, splitSample } from './author-core';
-import { canStartAuthor, caseIssue, configStamp, type DataFile, exactFilename, inspectArchive, updateSnapshot, validateNames, zipLimits } from './author-data';
+import { assertFileVersions, canStartAuthor, caseIssue, configStamp, type DataFile, exactFilename, inspectArchive, updateSnapshot, validateNames, zipLimits } from './author-data';
 import { scopeFor } from './sharing';
 
 export class StatementPreviewHandler extends Handler {
@@ -74,6 +74,25 @@ function namesFrom(value: string): string[] {
     return names;
 }
 
+function fileConflict(message: string) {
+    const error = new UserFacingError();
+    error.code = 409;
+    error.msg = () => message;
+    return error;
+}
+
+function verifyVersions(raw: unknown, current: DataFile[], names: string[]) {
+    if (!names.length) return;
+    let baseline: DataFile[];
+    try {
+        baseline = JSON.parse(typeof raw === 'string' ? raw : '');
+        if (!Array.isArray(baseline) || baseline.some(f => !f || typeof f.name !== 'string'
+            || !Number.isSafeInteger(f.size))) throw new Error();
+    } catch { throw fileConflict('缺少测试文件版本，请先保留草稿并刷新页面。'); }
+    try { assertFileVersions(baseline, current, names); }
+    catch (err) { throw fileConflict((err as Error).message); }
+}
+
 function checkCases(files: DataFile[], config: string) {
     const names = files.map(f => f.name);
     const cfg = load(config || '{}') || {};
@@ -113,6 +132,7 @@ class AuthorPlanHandler extends Handler {
             const overlap = incoming.find(f => removed.includes(f.name));
             if (overlap) throw new Error('不能同时上传和移除文件：' + overlap.name);
             const current = { files, yaml, count: 0 };
+            verifyVersions(this.request.body.fileBase, files, [...removed, ...incoming.map(f => f.name)]);
             const planned = updateSnapshot(current, incoming, removed);
             let result = { count: 0, issue: '请在原版高级配置中核对测试点。' };
             try {
@@ -145,6 +165,39 @@ export function installAuthorHooks(ctx: Context) {
         await h.limitRate('sitoj_author', 60, 240, String(h.user._id));
     });
     const writes = new WeakMap<Handler, Map<string, string>>();
+    // Serialize the version check and native mutation across Hydro processes.
+    // The unique document ID is the lease key. An expired lease can be replaced
+    // after a crash, and a late cleanup cannot release its successor's lease.
+    const leases = new WeakMap<Handler, () => Promise<unknown>>();
+    const release = async (h: Handler) => {
+        const unlock = leases.get(h);
+        if (unlock) {
+            leases.delete(h);
+            await unlock();
+        }
+    };
+    ctx.on('handler/error/ProblemFiles', release);
+    ctx.on('handler/finish/ProblemFiles#post', release);
+    const checkWrite = async (h: Handler, names: string[], config = false) => {
+        const { pdoc } = h as Handler & { pdoc: any };
+        const locks = ctx.db.collection('lock');
+        const owner = { _id: pdoc._id, key: 'sitoj.author/' + pdoc._id, daemonId: randomUUID() };
+        try {
+            await locks.updateOne({ _id: owner._id, key: owner.key, lockAt: { $lt: new Date(Date.now() - 600000) } },
+                { $set: { key: owner.key, daemonId: owner.daemonId, lockAt: new Date() } }, { upsert: true });
+        } catch (err) {
+            if (err.code !== 11000) throw err;
+            throw fileConflict('有其他窗口正在保存这道题的测试数据，请稍后重试。');
+        }
+        leases.set(h, () => locks.deleteOne(owner));
+        const current = await ProblemModel.get(h.domain._id, pdoc.docId, ['data', 'config'], true);
+        if (!current) throw new ValidationError('pid');
+        const files = inventory(current.data);
+        verifyVersions(h.request.body.fileBase, files, names);
+        if (config && configStamp({ files, yaml: configuration(files, String(current.config || '')) }) !== h.request.body.configBase) {
+            throw fileConflict('其他窗口已修改评测配置，请先保留草稿并刷新页面核对。');
+        }
+    };
     ctx.on('handler/before-operation/ProblemFiles', async (h: Handler) => {
         const { sjAuthor, operation, filename } = h.request.body;
         if (sjAuthor !== '1') return;
@@ -153,6 +206,7 @@ export function installAuthorHooks(ctx: Context) {
             if (type !== 'testdata') throw new ValidationError('type');
             try { validateNames(Array.isArray(files) ? files : [files], hydroFilename); }
             catch { throw new ValidationError('files'); }
+            await checkWrite(h, Array.isArray(files) ? files : [files]);
             return;
         }
         if (operation !== 'upload_file' || h.request.body.type !== 'testdata') throw new ValidationError('operation');
@@ -160,12 +214,6 @@ export function installAuthorHooks(ctx: Context) {
         if (!file || typeof filename !== 'string' || hydroFilename(filename) !== filename) throw new ValidationError('filename');
         if (/^config\.ya?ml$/i.test(filename)) {
             if (file.size > 256) throw new ValidationError('config');
-            const { pdoc } = h as Handler & { pdoc: { docId: number } };
-            const current = await ProblemModel.get(h.domain._id, pdoc.docId, ['data', 'config'], true);
-            const files = inventory(current?.data);
-            if (!current || configStamp({ files, yaml: configuration(files, String(current.config || '')) }) !== h.request.body.configBase) {
-                throw new ValidationError('config');
-            }
             const yaml = await readFile(file.filepath, 'utf8');
             const limits = readLimits(yaml);
             if (!limits || configYaml(limits.ms, limits.mb, limits.mode) !== yaml) throw new ValidationError('config');
@@ -173,13 +221,16 @@ export function installAuthorHooks(ctx: Context) {
             const hashes = new Map<string, Hash>();
             try { await archiveFiles(file, namesFrom(h.request.body.manual), hashes); }
             catch { throw new ValidationError('zip'); }
+            await checkWrite(h, [...hashes.keys()]);
             writes.set(h, new Map(Array.from(hashes, ([name, hash]) => [name, hash.digest('hex')])));
             return;
         } else {
             try { validateNames([filename], hydroFilename); }
             catch { throw new ValidationError('filename'); }
         }
-        writes.set(h, new Map([[filename, await digest(createReadStream(file.filepath))]]));
+        const hash = await digest(createReadStream(file.filepath));
+        await checkWrite(h, [filename], /^config\.ya?ml$/i.test(filename));
+        writes.set(h, new Map([[filename, hash]]));
     });
     ctx.on('handler/after/ProblemFiles#post', async (h: Handler) => {
         const hashes = writes.get(h);
@@ -218,7 +269,11 @@ export function installAuthorHooks(ctx: Context) {
             chunks.push(Buffer.from(chunk));
         }
         await OplogModel.log(h, 'download.problem.single', { target, size });
-        h.response.body = { text: new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)) };
+        const version = inventory(p.data).find(f => f.name === name);
+        const latest = await ProblemModel.get(h.domain._id, p.docId, ['data'], true);
+        if (!version || !latest) throw new ValidationError('filename');
+        verifyVersions(JSON.stringify([version]), inventory(latest.data), [name]);
+        h.response.body = { version, text: new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)) };
     });
 }
 
