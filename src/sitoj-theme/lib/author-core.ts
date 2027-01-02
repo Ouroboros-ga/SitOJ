@@ -43,17 +43,22 @@ export function readLimits(yaml: string) {
 }
 
 export function splitSample(content: string) {
-    // Leave multi-sample statements and sample explanations in their original positions.
-    const normalized = content.replace(/\r\n/g, '\n');
-    const start = normalized.lastIndexOf('```input');
-    if (start < 0 || (start && normalized[start - 1] !== '\n') || normalized.indexOf('```input') !== start) {
-        return { content, input: '', output: '' };
-    }
-    const pair = /^```input(\d*)[ \t]*\n([\s\S]*?)\n```\s+```output\1[ \t]*\n([\s\S]*?)\n```\s*$/.exec(normalized.slice(start));
-    if (!pair || pair[2].includes('```') || pair[3].includes('```')) return { content, input: '', output: '' };
-    const body = normalized.slice(0, start).trimEnd().replace(/(?:^|\n)#{1,6} +样例$/, '').trimEnd();
-    if (!body) return { content, input: '', output: '' };
-    return { content: body, input: pair[2], output: pair[3] };
+    const none = { content, input: '', output: '', raw: '' };
+    const start = content.lastIndexOf('```input');
+    if (start < 0 || (start && content[start - 1] !== '\n') || content.indexOf('```input') !== start) return none;
+    const tail = content.slice(start).replace(/\r\n/g, '\n');
+    const pair = /^```input(\d*)[ \t]*\n(?:([\s\S]*?)\n)?```\s+```output\1[ \t]*\n(?:([\s\S]*?)\n)?```\s*$/.exec(tail);
+    if (!pair || pair[2]?.includes('```') || pair[3]?.includes('```')) return none;
+    const body = content.slice(0, start).replace(/\s*#{1,6} +样例\s*$/, '').replace(/\s+$/, '');
+    if (!body) return none;
+    return { content: body, input: pair[2] ?? '', output: pair[3] ?? '', raw: content.slice(body.length) };
+}
+
+export function composeSample(original: Pick<ReturnType<typeof splitSample>, 'input' | 'output' | 'raw'>,
+    body: string, input: string, output: string, enabled: boolean) {
+    if (!enabled) return body;
+    if (original.raw && input === original.input && output === original.output) return body + original.raw;
+    return [body, '## 样例', '```input1\n' + input + '\n```', '```output1\n' + output + '\n```'].join('\n\n');
 }
 
 export function authorTarget(files: string, origin: string, docId?: number) {

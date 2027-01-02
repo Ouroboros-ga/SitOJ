@@ -26,6 +26,7 @@
   <section class="sj-card sj-rules">
     <div class="sj-line"><h2>题面</h2><button type="button" class="sj-btn" data-preview-task>预览题面</button></div>
     <textarea aria-label="题面" rows="10" name="statement" placeholder="使用 Markdown 填写题目描述、输入格式和输出格式" required>{{ bodyText }}</textarea>
+    <label><input type="checkbox" name="sampleEnabled" {% if sample.raw %}checked{% endif %}> 包含样例（允许输入或输出为空）</label>
     <div class="sj-fields">
       <label>样例输入<textarea name="sampleIn" rows="3" spellcheck="false">{{ sample.input }}</textarea></label>
       <label>样例输出<textarea name="sampleOut" rows="3" spellcheck="false">{{ sample.output }}</textarea></label>
@@ -53,7 +54,7 @@
     <div data-existing></div>
     <div data-cases></div>
     <label>上传 ZIP 数据包或测试文件<input type="file" name="files" multiple accept=".zip,.in,.out,.ans"></label>
-    <small>同名文件会被替换，其他文件保留。请只上传成对的输入和输出文件，ZIP 内不放配置文件。移除操作在保存时生效。</small>
+    <small>同名文件会被替换，其他文件保留。请按编号配对，例如 1.in 和 1.out。ZIP 根目录最多放 1000 个测试文件，解压后总计不超过 128 MB。移除操作在保存时生效。</small>
   </section>
   {% if canSubmit %}
   <section class="sj-card sj-rules">
