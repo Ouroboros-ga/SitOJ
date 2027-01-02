@@ -1,549 +1,268 @@
 {% extends "domain_base.html" %}
 {% block domain_content %}
-<div class="section">
-  <div class="section__header">
-    <h1 class="section__title">{{ domain.name }}：{{ _('sitoj_training_bridge') }}</h1>
-  </div>
-  <div class="section__body">
-    <p class="sitoj-page-lead">{{ _('sitoj_training_bridge_desc') }}</p>
-
-    {% if errorMessage %}
-    <div class="sitoj-callout sitoj-callout--error sitoj-mb-md" role="alert">
-      <div class="sitoj-callout__content">{{ errorMessage }}</div>
+<div class="sj sj-stack sj-tool-page" data-sj-tool="training-bridge">
+  <header class="sj-line sj-heading">
+    <div>
+      <h1>{{ _('sitoj_training_bridge') }}</h1>
+      <span>{{ domain.name }} · {{ _('sitoj_training_bridge_desc') }}</span>
     </div>
-    {% endif %}
+    <div class="sj-line">
+      <a class="sj-btn" href="{{ url('homework_create') }}">前往三步布置作业</a>
+      <a class="sj-btn" href="{{ url('contest_create') }}">前往三步创建比赛</a>
+    </div>
+  </header>
 
-    {% if createdEvent %}
-    <section class="sitoj-receipt" aria-labelledby="sitoj-bridge-receipt-title">
-      <div class="sitoj-receipt__head">
-        <h2 id="sitoj-bridge-receipt-title" class="sitoj-receipt__title">
-          已成功创建{% if createdEvent.targetType == 'homework' %}作业{% else %}比赛{% endif %}：{{ createdEvent.title }}
-        </h2>
-        <span class="sitoj-badge sitoj-badge--primary">目标团队：{{ createdEvent.targetDomainName }}</span>
+  {% if errorMessage %}
+    <div class="sj-alert sj-alert--error" role="alert">{{ errorMessage }}</div>
+  {% endif %}
+
+  {% if createdEvent %}
+    <section class="sj-card sj-stack sj-receipt" aria-labelledby="sitoj-bridge-receipt-title">
+      <div class="sj-line">
+        <h2 id="sitoj-bridge-receipt-title">已成功创建{{ '作业' if createdEvent.targetType == 'homework' else '比赛' }}：{{ createdEvent.title }}</h2>
+        <span class="sj-tag">目标团队：{{ createdEvent.targetDomainName }}</span>
       </div>
-      <div class="sitoj-receipt__actions">
-        <a href="{{ createdEvent.viewUrl }}" class="sitoj-btn sitoj-btn--primary">查看{% if createdEvent.targetType == 'homework' %}作业{% else %}比赛{% endif %}</a>
-        <a href="{{ createdEvent.editUrl }}" class="sitoj-btn sitoj-btn--secondary">进一步编辑设置</a>
+      <div class="sj-actions">
+        <a href="{{ createdEvent.viewUrl }}" class="sj-btn primary">查看{{ '作业' if createdEvent.targetType == 'homework' else '比赛' }}</a>
+        <a href="{{ createdEvent.editUrl }}" class="sj-btn">进一步编辑设置</a>
       </div>
       {% if createdEvent.mappings.length %}
-      <div class="sitoj-receipt__table-wrap">
-        <table class="sitoj-problem-table">
-          <thead>
-            <tr>
-              <th class="sitoj-col-pid">源题号</th>
-              <th>题目标题</th>
-              <th class="sitoj-col-pid">目标题号</th>
-              <th>处理方式</th>
-              <th>可见性</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for m in createdEvent.mappings %}
-            <tr>
-              <td><code class="sitoj-code">{{ m.sourceDisplayPid }}</code></td>
-              <td>{{ m.title }}</td>
-              <td><code class="sitoj-code">{{ m.targetDisplayPid }}</code></td>
-              <td>
-                <span class="sitoj-badge {% if m.statusLabel == '新引入题目' %}sitoj-badge--primary{% else %}sitoj-badge--success{% endif %}">
-                  {{ m.statusLabel }}
-                </span>
-              </td>
-              <td>
-                <span class="sitoj-badge {% if m.hidden %}sitoj-badge--warning{% else %}sitoj-badge--neutral{% endif %}">
-                  {% if m.hidden %}已隐藏防泄题{% else %}保持原状{% endif %}
-                </span>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+        <div class="sj-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>源题号</th>
+                <th>题目标题</th>
+                <th>目标题号</th>
+                <th>处理方式</th>
+                <th>可见性</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for m in createdEvent.mappings %}
+              <tr>
+                <td><code>{{ m.sourceDisplayPid }}</code></td>
+                <td>{{ m.title }}</td>
+                <td><code>{{ m.targetDisplayPid }}</code></td>
+                <td><span class="sj-tag {{ '' if m.statusLabel == '新引入题目' else 'sj-tag--ok' }}">{{ m.statusLabel }}</span></td>
+                <td><span class="sj-tag {{ 'sj-tag--warn' if m.hidden else 'sj-tag--muted' }}">{{ '已隐藏防泄题' if m.hidden else '保持原状' }}</span></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       {% endif %}
     </section>
-    {% endif %}
+  {% endif %}
 
-    {% if trainings.length == 0 %}
-    <div class="sitoj-callout sitoj-callout--info">
-      <div class="sitoj-callout__content">
-        <strong class="sitoj-callout__title">当前团队暂无题单</strong>
-        <p class="sitoj-callout__desc">请先新建题单并添加题目。</p>
+  {% if trainings.length == 0 %}
+    <section class="sj-card sj-line">
+      <div>
+        <h2>当前团队暂无题单</h2>
+        <p class="sj-note">请先新建题单并添加题目，或直接使用三步发布向导从全校公共总题库选题。</p>
       </div>
-      <div class="sitoj-callout__actions">
-        <a href="/d/{{ domain._id }}/training/create" class="sitoj-btn sitoj-btn--primary sitoj-btn--sm">新建题单</a>
-      </div>
-    </div>
-    {% else %}
-    <div class="sitoj-step-section">
-      <div class="sitoj-step-header">
-        <span class="sitoj-step-badge" aria-hidden="true">1</span>
-        <h2 class="sitoj-step-title">选择要转换的源题单</h2>
-      </div>
-      <form method="get" class="sitoj-filter-row" id="sitoj-bridge-select-form">
+      <a href="/d/{{ domain._id }}/training/create" class="sj-btn primary">新建题单</a>
+    </section>
+  {% else %}
+    <section class="sj-card sj-stack">
+      <h2>1 · 选择源题单</h2>
+      <form method="get" class="sj-line sj-bridge-select-row" id="sitoj-bridge-select-form">
         <input type="hidden" name="targetType" id="sitoj-select-target-type" value="{{ draft.targetType }}">
-        <div class="sitoj-filter-row__main">
-          <label for="sitoj-bridge-tid-select" class="sitoj-form-label">源题单</label>
-          <select id="sitoj-bridge-tid-select" name="tid" class="select">
-            {% for t in trainings %}
+        <select id="sitoj-bridge-tid-select" name="tid" aria-label="选择源题单">
+          {% for t in trainings %}
             <option value="{{ t.id }}" {% if t.id == selectedTid %}selected{% endif %}>{{ t.title }}（共 {{ t.problemCount }} 题）</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="sitoj-filter-row__actions">
-          <button type="submit" class="sitoj-btn sitoj-btn--secondary">切换题单</button>
-        </div>
+          {% endfor %}
+        </select>
+        <button type="submit" class="sj-btn">切换题单</button>
       </form>
-    </div>
+    </section>
 
-    <form method="post" id="sitoj-bridge-form" data-sitoj-guard="off" data-sitoj-submit="native" data-source-domain="{{ domain._id }}" novalidate>
+    {% set isHw = draft.targetType == 'homework' %}
+    {% set extDaysNum = draft.extensionDays | int if draft.extensionDays else 0 %}
+    <form method="post" id="sitoj-bridge-form" class="sj-stack" data-sitoj-guard="off" data-sitoj-submit="native" data-source-domain="{{ domain._id }}" data-groups-by-domain="{{ groupsByDomain | default({}) | json }}" novalidate>
       <input type="hidden" name="tid" value="{{ selectedTid }}">
+      <input type="hidden" name="formMode" value="web">
 
-      <div class="sitoj-step-section">
-        <div class="sitoj-step-header">
-          <span class="sitoj-step-badge" aria-hidden="true">2</span>
-          <h2 class="sitoj-step-title">按章节勾选纳入的题目</h2>
+      <section class="sj-card sj-stack">
+        <div class="sj-line">
+          <h2>2 · 按章节勾选纳入的题目</h2>
+          <div class="sj-line">
+            <span class="sj-tag">已选 <strong id="sitoj-bridge-selected-count">0</strong> / <span id="sitoj-bridge-total-count">{{ problemEntries.length }}</span> 题</span>
+            <button type="button" id="sitoj-bridge-all" class="sj-btn">全选</button>
+            <button type="button" id="sitoj-bridge-invert" class="sj-btn">反选</button>
+            <button type="button" id="sitoj-bridge-none" class="sj-btn">清空</button>
+          </div>
         </div>
 
         {% if problemEntries.length == 0 %}
-        <div class="sitoj-callout sitoj-callout--warning">
-          <div class="sitoj-callout__content">当前题单暂未包含可访问的题目。</div>
-        </div>
+          <p class="sj-empty">当前题单暂未包含可访问的题目。</p>
         {% else %}
-        <div class="sitoj-summary-bar">
-          <span class="sitoj-summary-bar__count">
-            已选 <strong id="sitoj-bridge-selected-count">0</strong> / <span id="sitoj-bridge-total-count">{{ problemEntries.length }}</span> 题
-          </span>
-          <div class="sitoj-summary-bar__actions">
-            <button type="button" id="sitoj-bridge-all" class="sitoj-btn sitoj-btn--secondary sitoj-btn--sm">全选</button>
-            <button type="button" id="sitoj-bridge-invert" class="sitoj-btn sitoj-btn--secondary sitoj-btn--sm">反选</button>
-            <button type="button" id="sitoj-bridge-none" class="sitoj-btn sitoj-btn--secondary sitoj-btn--sm">清空</button>
-          </div>
-        </div>
-
-        <div id="sitoj-bridge-selection-wrap" class="sitoj-selection-box">
-          {% if chapterGroups and chapterGroups.length %}
+          <div id="sitoj-bridge-selection-wrap" class="sj-stack sj-bridge-chapters">
             {% for group in chapterGroups %}
-            <div class="sitoj-chapter-group" data-chapter-index="{{ group.index }}">
-              <div class="sitoj-chapter-header">
-                <label class="sitoj-chapter-header__label">
-                  <input type="checkbox" class="sitoj-chapter-toggle" data-chapter-index="{{ group.index }}" checked>
-                  <span>{{ group.chapterTitle }}</span>
-                </label>
-                <span class="sitoj-badge sitoj-badge--neutral">{{ group.entries.length }} 题</span>
+              <div class="sj-chapter-card" data-chapter-index="{{ group.index }}">
+                <div class="sj-line sj-chapter-card__head">
+                  <label class="sj-chapter-card__toggle">
+                    <input type="checkbox" class="sitoj-chapter-toggle" data-chapter-index="{{ group.index }}" checked>
+                    <b>{{ group.chapterTitle }}</b>
+                  </label>
+                  <span class="sj-tag sj-tag--muted">{{ group.entries.length }} 题</span>
+                </div>
+                <div class="sj-scroll">
+                  <table>
+                    <tbody>
+                      {% for p in group.entries %}
+                      <tr>
+                        <td style="width: 44px;">
+                          <input type="checkbox" name="selectedDocIds" value="{{ p.docId }}" class="sitoj-bridge-cb" data-chapter-index="{{ group.index }}" data-pid="{{ p.displayPid }}" data-has-ref="{{ '1' if p.reference else '0' }}" {% if p.checked %}checked{% endif %} aria-label="选择题目 {{ p.displayPid }} {{ p.title }}">
+                        </td>
+                        <td style="width: 96px;"><code>{{ p.displayPid }}</code></td>
+                        <td>{{ p.title }}</td>
+                        <td style="width: 190px;">
+                          <div class="sj-tag-group">
+                            <span class="sj-tag {{ 'sj-tag--warn' if p.hidden else 'sj-tag--muted' }}">{{ '已隐藏' if p.hidden else '公开' }}</span>
+                            {% if p.reference %}<span class="sj-tag sj-tag--warn">引用自 {{ p.reference.domainId }}</span>{% endif %}
+                          </div>
+                        </td>
+                      </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div class="sitoj-problem-table-wrap">
-                <table class="sitoj-problem-table">
-                  <tbody>
-                    {% for p in group.entries %}
-                    <tr>
-                      <td class="sitoj-col-check">
-                        <input type="checkbox" name="selectedDocIds" value="{{ p.docId }}" class="sitoj-bridge-cb" data-chapter-index="{{ group.index }}" data-pid="{{ p.displayPid }}" data-has-ref="{% if p.reference %}1{% else %}0{% endif %}" {% if p.checked %}checked{% endif %} aria-label="选择题目 {{ p.displayPid }} {{ p.title }}">
-                      </td>
-                      <td class="sitoj-col-pid"><code class="sitoj-code">{{ p.displayPid }}</code></td>
-                      <td>{{ p.title }}</td>
-                      <td class="sitoj-col-state">
-                        <div class="sitoj-badge-group">
-                          <span class="sitoj-badge {% if p.hidden %}sitoj-badge--warning{% else %}sitoj-badge--neutral{% endif %}">
-                            {% if p.hidden %}已隐藏{% else %}公开{% endif %}
-                          </span>
-                          {% if p.reference %}
-                          <span class="sitoj-badge sitoj-badge--warning">引用自 {{ p.reference.domainId }}</span>
-                          {% endif %}
-                        </div>
-                      </td>
-                    </tr>
-                    {% endfor %}
-                  </tbody>
-                </table>
-              </div>
-            </div>
             {% endfor %}
-          {% else %}
-            <div class="sitoj-chapter-group">
-              <div class="sitoj-problem-table-wrap">
-                <table class="sitoj-problem-table">
-                  <thead>
-                    <tr>
-                      <th class="sitoj-col-check">选</th>
-                      <th class="sitoj-col-pid">题号</th>
-                      <th>标题</th>
-                      <th class="sitoj-col-state">状态</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {% for p in problemEntries %}
-                    <tr>
-                      <td class="sitoj-col-check">
-                        <input type="checkbox" name="selectedDocIds" value="{{ p.docId }}" class="sitoj-bridge-cb" data-pid="{{ p.displayPid }}" data-has-ref="{% if p.reference %}1{% else %}0{% endif %}" {% if p.checked %}checked{% endif %}>
-                      </td>
-                      <td class="sitoj-col-pid"><code class="sitoj-code">{{ p.displayPid }}</code></td>
-                      <td>{{ p.title }}</td>
-                      <td class="sitoj-col-state">
-                        <div class="sitoj-badge-group">
-                          <span class="sitoj-badge {% if p.hidden %}sitoj-badge--warning{% else %}sitoj-badge--neutral{% endif %}">
-                            {% if p.hidden %}已隐藏{% else %}公开{% endif %}
-                          </span>
-                          {% if p.reference %}
-                          <span class="sitoj-badge sitoj-badge--warning">引用自 {{ p.reference.domainId }}</span>
-                          {% endif %}
-                        </div>
-                      </td>
-                    </tr>
-                    {% endfor %}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          {% endif %}
-        </div>
-        <div id="sitoj-bridge-selection-error" class="sitoj-field-error" hidden></div>
-        {% endif %}
-      </div>
-
-      <div class="sitoj-step-section">
-        <div class="sitoj-step-header">
-          <span class="sitoj-step-badge" aria-hidden="true">3</span>
-          <h2 class="sitoj-step-title">选择举办形式、目标团队与时间</h2>
-        </div>
-
-        <div class="sitoj-form-grid sitoj-mb-md">
-          <div>
-            <fieldset class="sitoj-fieldset">
-              <legend>举办形式</legend>
-              <div class="sitoj-segmented" role="radiogroup" aria-label="举办形式">
-                <label class="sitoj-segmented__option{% if draft.targetType != 'homework' %} is-selected{% endif %}">
-                  <input type="radio" name="targetType" value="contest" class="sitoj-visually-hidden" {% if draft.targetType != 'homework' %}checked{% endif %}>
-                  <span>创建比赛</span>
-                </label>
-                <label class="sitoj-segmented__option{% if draft.targetType == 'homework' %} is-selected{% endif %}">
-                  <input type="radio" name="targetType" value="homework" class="sitoj-visually-hidden" {% if draft.targetType == 'homework' %}checked{% endif %}>
-                  <span>布置作业</span>
-                </label>
-              </div>
-            </fieldset>
           </div>
+          <div id="sitoj-bridge-selection-error" class="sj-feedback" hidden role="alert"></div>
+        {% endif %}
+      </section>
+
+      <section class="sj-card sj-rules">
+        <h2>3 · 目标团队、时间与发布规则</h2>
+
+        <div class="sj-fields">
           <div>
-            <label for="sitoj-bridge-target" class="sitoj-form-label">目标团队</label>
-            <select id="sitoj-bridge-target" name="targetDomainId" class="select">
+            <span class="sj-field-caption">举办形式</span>
+            <div class="sj-segmented" role="radiogroup" aria-label="举办形式">
+              <label class="sj-segmented__option{% if draft.targetType != 'homework' %} is-selected{% endif %}">
+                <input type="radio" name="targetType" value="contest" {% if draft.targetType != 'homework' %}checked{% endif %}>
+                <span>创建比赛</span>
+              </label>
+              <label class="sj-segmented__option{% if draft.targetType == 'homework' %} is-selected{% endif %}">
+                <input type="radio" name="targetType" value="homework" {% if draft.targetType == 'homework' %}checked{% endif %}>
+                <span>布置作业</span>
+              </label>
+            </div>
+          </div>
+
+          <label for="sitoj-bridge-target">目标团队
+            <select id="sitoj-bridge-target" name="targetDomainId">
               {% for td in targetDomains %}
-              <option value="{{ td.id }}" data-is-current="{% if td.isCurrent %}1{% else %}0{% endif %}" {% if td.id == draft.targetDomainId %}selected{% endif %}>
-                {{ td.name }}（{{ td.id }}）{% if td.isCurrent %} [当前团队]{% endif %}{% if not td.canCreateProblem and not td.isCurrent %} [无建题权限]{% endif %}
-              </option>
+                <option value="{{ td.id }}" data-is-current="{{ '1' if td.isCurrent else '0' }}" {% if td.id == draft.targetDomainId %}selected{% endif %}>
+                  {{ td.name }}（{{ td.id }}）{% if td.isCurrent %} [当前团队]{% endif %}{% if not td.canCreateProblem and not td.isCurrent %} [无建题权限]{% endif %}
+                </option>
               {% endfor %}
             </select>
-          </div>
+          </label>
         </div>
 
-        <div id="sitoj-cross-domain-hint" class="sitoj-callout sitoj-callout--info sitoj-mb-md sitoj-hidden">
-          <div class="sitoj-callout__content">
-            <strong class="sitoj-callout__title">将执行跨团队自动引用与防泄题</strong>
-            <p class="sitoj-callout__desc" id="sitoj-cross-domain-desc">系统会先复用目标团队中已有的同源题，仅对缺失题目发起引用，并按下方开关自动设为隐藏。</p>
-          </div>
+        <div id="sitoj-cross-domain-hint" class="sj-alert sj-alert--info" hidden>
+          <strong>跨团队自动引用与防泄题</strong>
+          <p id="sitoj-cross-domain-desc"></p>
         </div>
 
-        <div class="sitoj-form-grid">
-          <div>
-            <label for="sitoj-bridge-title" class="sitoj-form-label">标题<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-title" name="title" value="{{ draft.title }}" class="textbox" required maxlength="64" aria-invalid="false">
-            <div id="sitoj-bridge-title-error" class="sitoj-field-error" hidden></div>
-          </div>
-          <div id="sitoj-bridge-rule-wrap">
-            <label for="sitoj-bridge-rule" class="sitoj-form-label">比赛赛制</label>
-            <select id="sitoj-bridge-rule" name="rule" class="select">
+        <div class="sj-fields">
+          <label for="sitoj-bridge-title">名称
+            <input type="text" id="sitoj-bridge-title" name="title" value="{{ draft.title }}" required maxlength="64" aria-invalid="false">
+            <span id="sitoj-bridge-title-error" class="sj-feedback" hidden role="alert"></span>
+          </label>
+
+          <label for="sitoj-bridge-assign">分配分组或成员（选填，留空为全员）
+            <input type="text" id="sitoj-bridge-assign" name="assign" value="{{ draft.assign }}" list="sitoj-bridge-groups" placeholder="多个分组或编号用逗号分隔">
+            <datalist id="sitoj-bridge-groups"></datalist>
+          </label>
+
+          <label for="sitoj-bridge-begin">开始时间
+            <input type="datetime-local" id="sitoj-bridge-begin" name="beginAt" value="{{ draft.beginAt or (draft.beginAtDate + 'T' + draft.beginAtTime if draft.beginAtDate and draft.beginAtTime else '') }}" required>
+          </label>
+
+          <label data-bridge-only="contest" for="sitoj-bridge-duration" {% if isHw %}hidden{% endif %}>比赛时长（小时）
+            <input type="number" step="0.5" min="0.5" id="sitoj-bridge-duration" name="durationHours" value="{{ draft.durationHours }}" {% if isHw %}disabled{% endif %}>
+          </label>
+
+          <label data-bridge-only="contest" for="sitoj-bridge-rule" {% if isHw %}hidden{% endif %}>比赛赛制
+            <select id="sitoj-bridge-rule" name="rule" {% if isHw %}disabled{% endif %}>
               <option value="acm" {% if draft.rule == 'acm' %}selected{% endif %}>XCPC（ACM）</option>
               <option value="oi" {% if draft.rule == 'oi' %}selected{% endif %}>OI</option>
               <option value="ioi" {% if draft.rule == 'ioi' %}selected{% endif %}>IOI</option>
               <option value="ledo" {% if draft.rule == 'ledo' %}selected{% endif %}>乐多</option>
               <option value="strictioi" {% if draft.rule == 'strictioi' %}selected{% endif %}>IOI(Strict)</option>
             </select>
-          </div>
-        </div>
+          </label>
 
-        <div class="sitoj-form-grid--3" style="margin-top: 1rem;">
-          <div>
-            <label for="sitoj-bridge-begin-date" class="sitoj-form-label">开始日期<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-begin-date" name="beginAtDate" value="{{ draft.beginAtDate }}" class="textbox" required placeholder="YYYY-MM-DD" aria-invalid="false">
-          </div>
-          <div>
-            <label for="sitoj-bridge-begin-time" class="sitoj-form-label">开始时间<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-begin-time" name="beginAtTime" value="{{ draft.beginAtTime }}" class="textbox" required placeholder="HH:MM" aria-invalid="false">
-          </div>
-          <div id="sitoj-bridge-duration-wrap">
-            <label for="sitoj-bridge-duration" class="sitoj-form-label">比赛时长（小时）<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="number" step="0.5" min="0.5" id="sitoj-bridge-duration" name="durationHours" value="{{ draft.durationHours }}" class="textbox" aria-invalid="false">
-          </div>
-          <div id="sitoj-bridge-end-date-wrap" class="sitoj-hidden">
-            <label for="sitoj-bridge-end-date" class="sitoj-form-label">截止日期<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-end-date" name="endAtDate" value="{{ draft.endAtDate }}" class="textbox" placeholder="YYYY-MM-DD" aria-invalid="false">
-          </div>
-          <div id="sitoj-bridge-end-time-wrap" class="sitoj-hidden">
-            <label for="sitoj-bridge-end-time" class="sitoj-form-label">截止时间<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-            <input type="text" id="sitoj-bridge-end-time" name="endAtTime" value="{{ draft.endAtTime }}" class="textbox" placeholder="HH:MM" aria-invalid="false">
-          </div>
-        </div>
+          <label data-bridge-only="contest" for="sitoj-bridge-lock" {% if isHw %}hidden{% endif %}>封榜时间（结束前分钟数，选填）
+            <input type="number" step="1" min="0" id="sitoj-bridge-lock" name="lockMinutes" value="{{ draft.lockMinutes }}" placeholder="留空表示不封榜" {% if isHw %}disabled{% endif %}>
+          </label>
 
-        <div style="margin-top: 1rem;">
-          <label class="checkbox">
-            <input type="checkbox" name="hideProblems" value="1" {% if draft.hideProblems %}checked{% endif %}>
-            在目标团队题库隐藏所选题目。已有题目也会隐藏，结束后需手动恢复。
+          <label data-bridge-only="homework" for="sitoj-bridge-end" {% if not isHw %}hidden{% endif %}>作业截止时间
+            <input type="datetime-local" id="sitoj-bridge-end" name="endAt" value="{{ draft.endAt or (draft.endAtDate + 'T' + draft.endAtTime if draft.endAtDate and draft.endAtTime else '') }}" {% if not isHw %}disabled{% endif %}>
+          </label>
+
+          <label data-bridge-only="homework" for="sitoj-bridge-ext" {% if not isHw %}hidden{% endif %}>补交天数
+            <input type="number" step="1" min="0" max="365" id="sitoj-bridge-ext" name="extensionDays" value="{{ draft.extensionDays or '0' }}" {% if not isHw %}disabled{% endif %}>
+            <small>填 0 表示不允许补交</small>
+          </label>
+
+          <label data-bridge-late-fraction for="sitoj-bridge-penalty" {% if not isHw or extDaysNum <= 0 %}hidden{% endif %}>补交计分比例
+            <select id="sitoj-bridge-penalty" name="penaltyFraction" {% if not isHw or extDaysNum <= 0 %}disabled{% endif %}>
+              <option value="1" {% if draft.penaltyFraction == '1' %}selected{% endif %}>按原分计分</option>
+              <option value="0.9" {% if draft.penaltyFraction == '0.9' %}selected{% endif %}>按原分的 90% 计分</option>
+              <option value="0.8" {% if draft.penaltyFraction == '0.8' %}selected{% endif %}>按原分的 80% 计分</option>
+              <option value="0.5" {% if draft.penaltyFraction == '0.5' %}selected{% endif %}>按原分的 50% 计分</option>
+            </select>
           </label>
         </div>
 
-        <div style="margin-top: 1rem;">
-          <label for="sitoj-bridge-content" class="sitoj-form-label">比赛/作业说明（选填）</label>
-          <textarea id="sitoj-bridge-content" name="content" rows="3" class="textbox" placeholder="留空将自动填入默认说明">{{ draft.content }}</textarea>
+        <div class="sj-fields sj-check-group" data-bridge-only="contest" {% if isHw %}hidden{% endif %}>
+          <label><input type="checkbox" name="allowViewCode" value="1" {% if draft.allowViewCode != false %}checked{% endif %} {% if isHw %}disabled{% endif %}><span>允许赛后查看代码</span></label>
+          <label><input type="checkbox" name="allowPrint" value="1" {% if draft.allowPrint %}checked{% endif %} {% if isHw %}disabled{% endif %}><span>允许现场打印</span></label>
+          <label><input type="checkbox" name="allowTeam" value="1" {% if draft.allowTeam %}checked{% endif %} {% if isHw %}disabled{% endif %}><span>允许组队参赛</span></label>
         </div>
 
-        <div class="sitoj-action-row">
-          <button id="sitoj-bridge-submit-btn" class="sitoj-btn sitoj-btn--primary">预览比赛</button>
-          <button type="button" id="sitoj-bridge-native-btn" class="sitoj-btn sitoj-btn--secondary">高级设置</button>
+        <div class="sj-fields">
+          <label for="sitoj-bridge-hide-scope">防泄题隐藏策略
+            <select id="sitoj-bridge-hide-scope" name="hideScope">
+              <option value="imported_only" {% if draft.hideScope == 'imported_only' %}selected{% endif %}>仅隐藏本次新引入的外部题目（推荐，不动目标团队已有公开题）</option>
+              <option value="all" {% if draft.hideScope == 'all' %}selected{% endif %}>隐藏本场全部题目（含目标团队已有题）</option>
+              <option value="none" {% if draft.hideScope == 'none' %}selected{% endif %}>保持题目原有可见范围</option>
+            </select>
+          </label>
+          <div class="sj-check-group sj-align-end">
+            <label>
+              <input type="checkbox" id="sitoj-bridge-autohide" name="autoHide" value="1" {% if draft.autoHide != false and draft.hideScope != 'none' %}checked{% endif %} {% if draft.hideScope == 'none' %}disabled{% endif %}>
+              <span>赛后或作业截止后自动公开新隐藏的题目</span>
+            </label>
+          </div>
         </div>
-        <p class="sitoj-field-hint">高级设置仅带入当前团队的题目和名称。时间、可见范围和计分规则请在下一页设置。</p>
-      </div>
+
+        <label for="sitoj-bridge-content">说明（选填，支持 Markdown）
+          <textarea id="sitoj-bridge-content" name="content" rows="3" placeholder="留空将自动填入默认说明">{{ draft.content }}</textarea>
+        </label>
+
+        <div class="sj-line sj-tool-actions">
+          <button type="button" id="sitoj-bridge-native-btn" class="sj-btn">在三步发布向导中继续</button>
+          <button type="submit" id="sitoj-bridge-submit-btn" class="sj-btn primary">{{ '预览并发布作业' if isHw else '预览并发布比赛' }}</button>
+        </div>
+        <p class="sj-note">点击「在三步发布向导中继续」可将已选题目与标题直接带入目标团队的统一三步发布向导（支持跨团队继续增减题目与设置分段补交规则）。</p>
+      </section>
     </form>
+
     <dialog id="sj-transfer-preview" class="sj sj-dialog" aria-label="发布预览">
       <h2></h2>
       <div class="sj-summary"></div>
-      <div class="sj-line"><button type="button" class="sj-btn" data-cancel>返回修改</button><button type="button" class="sj-btn primary" data-approve></button></div>
+      <div class="sj-line">
+        <button type="button" class="sj-btn" data-cancel>返回修改</button>
+        <button type="button" class="sj-btn primary" data-approve></button>
+      </div>
     </dialog>
-    {% endif %}
-  </div>
+  {% endif %}
 </div>
-
-<script>
-(function () {
-  var form = document.getElementById('sitoj-bridge-form');
-  var cbs = Array.prototype.slice.call(document.querySelectorAll('.sitoj-bridge-cb'));
-  var chapterToggles = Array.prototype.slice.call(document.querySelectorAll('.sitoj-chapter-toggle'));
-  var countEl = document.getElementById('sitoj-bridge-selected-count');
-  var selectionWrap = document.getElementById('sitoj-bridge-selection-wrap');
-  var selectionErr = document.getElementById('sitoj-bridge-selection-error');
-  var btnAll = document.getElementById('sitoj-bridge-all');
-  var btnInvert = document.getElementById('sitoj-bridge-invert');
-  var btnNone = document.getElementById('sitoj-bridge-none');
-
-  var typeRadios = Array.prototype.slice.call(document.querySelectorAll('input[name="targetType"]'));
-  var segOptions = Array.prototype.slice.call(document.querySelectorAll('.sitoj-segmented__option'));
-  var selectTargetTypeHidden = document.getElementById('sitoj-select-target-type');
-  var targetSel = document.getElementById('sitoj-bridge-target');
-  var crossHint = document.getElementById('sitoj-cross-domain-hint');
-  var crossDesc = document.getElementById('sitoj-cross-domain-desc');
-
-  var ruleWrap = document.getElementById('sitoj-bridge-rule-wrap');
-  var durWrap = document.getElementById('sitoj-bridge-duration-wrap');
-  var durInput = document.getElementById('sitoj-bridge-duration');
-  var endDateWrap = document.getElementById('sitoj-bridge-end-date-wrap');
-  var endDateInput = document.getElementById('sitoj-bridge-end-date');
-  var endTimeWrap = document.getElementById('sitoj-bridge-end-time-wrap');
-  var endTimeInput = document.getElementById('sitoj-bridge-end-time');
-  var titleInput = document.getElementById('sitoj-bridge-title');
-  var titleErr = document.getElementById('sitoj-bridge-title-error');
-  var submitBtn = document.getElementById('sitoj-bridge-submit-btn');
-  var nativeBtn = document.getElementById('sitoj-bridge-native-btn');
-
-  var sourceDomain = form ? (form.getAttribute('data-source-domain') || '') : '';
-
-  function shakeEl(el) {
-    if (!el) return;
-    if (window.SitOjFormGuard && typeof window.SitOjFormGuard.triggerShake === 'function') {
-      window.SitOjFormGuard.triggerShake(el);
-      return;
-    }
-    el.classList.remove('sitoj-field-shake');
-    void el.offsetWidth;
-    el.classList.add('sitoj-field-shake');
-    window.setTimeout(function () { el.classList.remove('sitoj-field-shake'); }, 450);
-  }
-
-  function getTargetType() {
-    var t = 'contest';
-    typeRadios.forEach(function (r) { if (r.checked) t = r.value; });
-    return t;
-  }
-
-  function isCrossDomain() {
-    if (!targetSel) return false;
-    var opt = targetSel.options[targetSel.selectedIndex];
-    if (!opt) return false;
-    return opt.getAttribute('data-is-current') !== '1';
-  }
-
-  function updateCounts() {
-    var checked = 0;
-    var checkedRefs = 0;
-    cbs.forEach(function (c) {
-      if (c.checked) {
-        checked += 1;
-        if (c.getAttribute('data-has-ref') === '1') checkedRefs += 1;
-      }
-    });
-    if (countEl) countEl.textContent = String(checked);
-    if (checked > 0 && selectionWrap && selectionErr) {
-      selectionWrap.classList.remove('sitoj-field-invalid', 'sitoj-field-shake');
-      selectionErr.textContent = '';
-      selectionErr.hidden = true;
-    }
-
-    chapterToggles.forEach(function (ct) {
-      var idx = ct.getAttribute('data-chapter-index');
-      var peers = cbs.filter(function (c) { return c.getAttribute('data-chapter-index') === idx; });
-      var chChecked = peers.filter(function (c) { return c.checked; }).length;
-      ct.checked = peers.length > 0 && chChecked === peers.length;
-      ct.indeterminate = chChecked > 0 && chChecked < peers.length;
-    });
-
-    if (crossHint && crossDesc) {
-      var cross = isCrossDomain();
-      crossHint.classList.toggle('sitoj-hidden', !cross);
-      if (cross) {
-        crossDesc.textContent = checkedRefs > 0
-          ? '已勾选的题目中包含 ' + checkedRefs + ' 道外部引用题，后端会自动溯源原始团队校验引用权限，避免二次引用报错。'
-          : '系统会先复用目标团队中已有的同源题，仅对缺失题目发起引用，并按下方开关自动设为隐藏。';
-      }
-    }
-  }
-
-  function syncType() {
-    var isHomework = getTargetType() === 'homework';
-    segOptions.forEach(function (opt) {
-      var radio = opt.querySelector('input[type="radio"]');
-      opt.classList.toggle('is-selected', Boolean(radio && radio.checked));
-    });
-    if (selectTargetTypeHidden) {
-      selectTargetTypeHidden.value = isHomework ? 'homework' : 'contest';
-    }
-    if (ruleWrap) ruleWrap.classList.toggle('sitoj-hidden', isHomework);
-    if (durWrap) durWrap.classList.toggle('sitoj-hidden', isHomework);
-    if (durInput) {
-      durInput.disabled = isHomework;
-      durInput.required = !isHomework;
-    }
-    if (endDateWrap) endDateWrap.classList.toggle('sitoj-hidden', !isHomework);
-    if (endTimeWrap) endTimeWrap.classList.toggle('sitoj-hidden', !isHomework);
-    if (endDateInput) {
-      endDateInput.disabled = !isHomework;
-      endDateInput.required = isHomework;
-    }
-    if (endTimeInput) {
-      endTimeInput.disabled = !isHomework;
-      endTimeInput.required = isHomework;
-    }
-    if (submitBtn) {
-      submitBtn.textContent = isHomework ? '预览作业' : '预览比赛';
-    }
-    if (nativeBtn) {
-      nativeBtn.classList.toggle('sitoj-hidden', isCrossDomain());
-    }
-    updateCounts();
-  }
-
-  chapterToggles.forEach(function (ct) {
-    ct.addEventListener('change', function () {
-      var idx = ct.getAttribute('data-chapter-index');
-      cbs.forEach(function (c) {
-        if (c.getAttribute('data-chapter-index') === idx) c.checked = ct.checked;
-      });
-      updateCounts();
-    });
-  });
-
-  cbs.forEach(function (c) { c.addEventListener('change', updateCounts); });
-  if (btnAll) btnAll.addEventListener('click', function () { cbs.forEach(function (c) { c.checked = true; }); updateCounts(); });
-  if (btnInvert) btnInvert.addEventListener('click', function () { cbs.forEach(function (c) { c.checked = !c.checked; }); updateCounts(); });
-  if (btnNone) btnNone.addEventListener('click', function () { cbs.forEach(function (c) { c.checked = false; }); updateCounts(); });
-
-  typeRadios.forEach(function (r) { r.addEventListener('change', syncType); });
-  if (targetSel) targetSel.addEventListener('change', syncType);
-
-  if (nativeBtn) {
-    nativeBtn.addEventListener('click', function () {
-      var pids = cbs.filter(function (c) { return c.checked; })
-        .map(function (c) { return c.value; });
-      if (pids.length === 0) {
-        if (selectionWrap && selectionErr) {
-          selectionWrap.classList.add('sitoj-field-invalid');
-          selectionErr.textContent = '请至少选择一道题。';
-          selectionErr.hidden = false;
-          shakeEl(selectionWrap);
-        }
-        return;
-      }
-      var targetType = getTargetType();
-      var params = new URLSearchParams();
-      params.set('sitoj_pids', pids.join(','));
-      if (titleInput && titleInput.value.trim()) {
-        params.set('sitoj_title', titleInput.value.trim());
-      }
-      var prefix = sourceDomain ? '/d/' + encodeURIComponent(sourceDomain) : '';
-      window.location.assign(prefix + '/' + targetType + '/create?' + params.toString());
-    });
-  }
-
-  if (form) {
-    form.addEventListener('submit', function (ev) {
-      var checkedCount = cbs.filter(function (c) { return c.checked; }).length;
-      if (checkedCount === 0) {
-        ev.preventDefault();
-        if (selectionWrap && selectionErr) {
-          selectionWrap.classList.add('sitoj-field-invalid');
-          selectionErr.textContent = '请至少勾选一道要纳入比赛/作业的题目。';
-          selectionErr.hidden = false;
-          shakeEl(selectionWrap);
-        }
-        if (cbs[0]) cbs[0].focus();
-        return;
-      }
-      if (titleInput && !titleInput.value.trim()) {
-        ev.preventDefault();
-        titleInput.setAttribute('aria-invalid', 'true');
-        titleInput.classList.add('sitoj-field-invalid');
-        if (titleErr) {
-          titleErr.textContent = '请填写比赛或作业标题。';
-          titleErr.hidden = false;
-        }
-        shakeEl(titleInput);
-        titleInput.focus();
-        return;
-      }
-      ev.preventDefault();
-      var data = new FormData(form);
-      var homework = getTargetType() === 'homework';
-      var target = form.querySelector('[name="targetDomainId"] option:checked');
-      var dialog = document.getElementById('sj-transfer-preview');
-      var name = homework ? '作业' : '比赛';
-      var preview = [
-        target.textContent.trim() + ' · ' + data.get('title'),
-        '题目　' + cbs.filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.pid; }).join('、'),
-        '开始时间　' + data.get('beginAtDate') + ' ' + data.get('beginAtTime'),
-        homework ? '作业截止时间　' + data.get('endAtDate') + ' ' + data.get('endAtTime') : '比赛时长　' + data.get('durationHours') + ' 小时',
-        data.has('hideProblems') ? '隐藏目标团队题库中的所选题目，结束后需手动恢复。' : '保留题目可见范围，公开题目已有的解法仍可能被查看。',
-        data.get('content') || ''
-      ];
-      dialog.querySelector('h2').textContent = '预览' + name;
-      dialog.querySelector('.sj-summary').textContent = preview.join('\n');
-      var approve = dialog.querySelector('[data-approve]');
-      approve.textContent = '发布' + name;
-      approve.disabled = false;
-      approve.onclick = function () {
-        approve.disabled = true;
-        HTMLFormElement.prototype.submit.call(form);
-      };
-      dialog.querySelector('[data-cancel]').onclick = function () { dialog.close(); };
-      dialog.showModal();
-    });
-  }
-
-  if (titleInput) {
-    titleInput.addEventListener('input', function () {
-      if (titleInput.value.trim() && titleErr) {
-        titleInput.setAttribute('aria-invalid', 'false');
-        titleInput.classList.remove('sitoj-field-invalid', 'sitoj-field-shake');
-        titleErr.textContent = '';
-        titleErr.hidden = true;
-      }
-    });
-  }
-
-  syncType();
-})();
-</script>
 {% endblock %}

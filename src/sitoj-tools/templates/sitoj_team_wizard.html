@@ -1,467 +1,165 @@
 {% extends "layout/basic.html" %}
 {% block content %}
-<div class="row">
-  <div class="medium-10 columns medium-centered">
-    <div class="section">
-      <div class="section__header">
-        <h1 class="section__title">{{ _('sitoj_team_wizard') }}</h1>
-      </div>
-      <div class="section__body">
-        <p class="sitoj-page-lead">{{ _('sitoj_team_wizard_desc') }}</p>
-
-        {% if errorMessage %}
-        <div class="sitoj-callout sitoj-callout--error sitoj-mb-md" role="alert">
-          <div class="sitoj-callout__content">{{ errorMessage }}</div>
-        </div>
-        {% endif %}
-
-        {% if createdResult %}
-        <section class="sitoj-receipt" aria-labelledby="sitoj-wizard-receipt-title">
-          <div class="sitoj-receipt__head">
-            <h2 id="sitoj-wizard-receipt-title" class="sitoj-receipt__title">
-              团队已创建：{{ createdResult.name }}（<code class="sitoj-code">{{ createdResult.domainId }}</code>）
-            </h2>
-            <div class="sitoj-badge-group">
-              <span class="sitoj-badge sitoj-badge--primary">{{ createdResult.presetLabel }}</span>
-              <span class="sitoj-badge {% if createdResult.isPrivate %}sitoj-badge--success{% else %}sitoj-badge--neutral{% endif %}">
-                {% if createdResult.isPrivate %}私有团队{% else %}公开团队{% endif %}
-              </span>
-              <span class="sitoj-badge sitoj-badge--neutral">
-                {% if createdResult.share == '*' %}允许外部引用{% elif createdResult.share %}指定团队引用{% else %}禁止外部引用{% endif %}
-              </span>
-            </div>
-          </div>
-
-          {% if createdResult.inviteCode %}
-          <div class="sitoj-receipt__invite">
-            <span>团队邀请码：</span>
-            <code id="sitoj-created-invite-code" class="sitoj-receipt__code">{{ createdResult.inviteCode }}</code>
-            <button type="button" id="sitoj-copy-code-btn" class="sitoj-btn sitoj-btn--secondary sitoj-btn--sm">复制邀请码</button>
-            <span class="sitoj-field-hint" style="margin: 0;">加入地址：<code class="sitoj-code">{{ createdResult.joinUrl }}</code></span>
-          </div>
-          {% endif %}
-
-          {% if createdResult.inviteShareText %}
-          <div class="sitoj-receipt__share">
-            <div class="sitoj-receipt__share-head">
-              <label for="sitoj-invite-share-text">班级群通知文案</label>
-              <button type="button" id="sitoj-copy-share-btn" class="sitoj-btn sitoj-btn--secondary sitoj-btn--sm">复制通知</button>
-            </div>
-            <textarea id="sitoj-invite-share-text" rows="2" class="textbox" readonly>{{ createdResult.inviteShareText }}</textarea>
-          </div>
-          {% endif %}
-
-          <div class="sitoj-receipt__actions">
-            <a href="{{ createdResult.teamUrl }}" class="sitoj-btn sitoj-btn--primary">进入团队首页</a>
-            <a href="{{ createdResult.rosterUrl }}" class="sitoj-btn sitoj-btn--secondary">批量同步花名册</a>
-            <a href="{{ createdResult.problemUrl }}" class="sitoj-btn sitoj-btn--secondary">进入团队题库</a>
-            <a href="{{ createdResult.trainingCreateUrl }}" class="sitoj-btn sitoj-btn--secondary">新建题单</a>
-          </div>
-        </section>
-        {% else %}
-
-        <form method="post" id="sitoj-team-wizard-form" data-sitoj-submit="native" novalidate>
-          <div class="sitoj-step-section">
-            <div class="sitoj-step-header">
-              <span class="sitoj-step-badge" aria-hidden="true">1</span>
-              <h2 class="sitoj-step-title">团队信息</h2>
-            </div>
-            <div class="sitoj-form-grid">
-              <div>
-                <label for="sitoj-team-name" class="sitoj-form-label">团队名称<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-                <input type="text" id="sitoj-team-name" name="name" value="{{ draft.name }}" class="textbox" required maxlength="64" aria-invalid="false" placeholder="例如：2026秋 C语言1班 或 ACM集训队">
-                <div id="sitoj-name-error" class="sitoj-field-error" hidden></div>
-              </div>
-              <div>
-                <label for="sitoj-team-id" class="sitoj-form-label">团队 ID<span class="sitoj-required-mark" aria-hidden="true">*</span></label>
-                <div class="sitoj-input-group">
-                  <input type="text" id="sitoj-team-id" name="newTeamId" value="{{ draft.domainId }}" class="textbox" required minlength="4" maxlength="32" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" aria-describedby="sitoj-team-id-hint" placeholder="例如：c_2026_1">
-                  <button type="button" id="sitoj-gen-team-id" class="sitoj-btn sitoj-btn--secondary">生成 ID</button>
-                </div>
-                <p id="sitoj-team-id-hint" class="sitoj-field-hint">4~32 位，以英文字母开头，仅支持字母、数字与下划线，且不能为 system。</p>
-                <div id="sitoj-id-error" class="sitoj-field-error" hidden></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="sitoj-step-section">
-            <div class="sitoj-step-header">
-              <span class="sitoj-step-badge" aria-hidden="true">2</span>
-              <h2 class="sitoj-step-title">团队类型</h2>
-            </div>
-
-            <fieldset class="sitoj-fieldset">
-              <legend class="sitoj-visually-hidden">选择团队类型</legend>
-              <div class="sitoj-preset-grid">
-                <label class="sitoj-preset-card{% if draft.preset == 'course' %} is-selected{% endif %}">
-                  <span class="sitoj-preset-card__head">
-                    <span class="sitoj-preset-card__title">
-                      <input type="radio" name="preset" value="course" {% if draft.preset == 'course' %}checked{% endif %}>
-                      课程教学
-                    </span>
-                    <span class="sitoj-badge sitoj-badge--primary">推荐</span>
-                  </span>
-                  <p class="sitoj-preset-card__desc">授课、布置作业与查看班级成绩。</p>
-                </label>
-
-                <label class="sitoj-preset-card{% if draft.preset == 'team' %} is-selected{% endif %}">
-                  <span class="sitoj-preset-card__head">
-                    <span class="sitoj-preset-card__title">
-                      <input type="radio" name="preset" value="team" {% if draft.preset == 'team' %}checked{% endif %}>
-                      集训 / 出题组
-                    </span>
-                    <span class="sitoj-badge sitoj-badge--warning">私有</span>
-                  </span>
-                  <p class="sitoj-preset-card__desc">团队内部训练和共同出题。</p>
-                </label>
-
-                <label class="sitoj-preset-card{% if draft.preset == 'public' %} is-selected{% endif %}">
-                  <span class="sitoj-preset-card__head">
-                    <span class="sitoj-preset-card__title">
-                      <input type="radio" name="preset" value="public" {% if draft.preset == 'public' %}checked{% endif %}>
-                      公开练习区
-                    </span>
-                    <span class="sitoj-badge sitoj-badge--neutral">开放</span>
-                  </span>
-                  <p class="sitoj-preset-card__desc">面向全校开放题目和题单。</p>
-                </label>
-              </div>
-            </fieldset>
-
-            <div class="sitoj-config-preview" aria-live="polite">
-              <div class="sitoj-config-preview__item">
-                <span class="sitoj-config-preview__label">可见范围</span>
-                <span id="sitoj-preview-visibility" class="sitoj-config-preview__value">仅本团队可见</span>
-              </div>
-              <div class="sitoj-config-preview__item">
-                <span class="sitoj-config-preview__label">成员角色</span>
-                <span id="sitoj-preview-roles" class="sitoj-config-preview__value">学生</span>
-              </div>
-              <div class="sitoj-config-preview__item">
-                <span class="sitoj-config-preview__label">加入方式</span>
-                <span id="sitoj-preview-join" class="sitoj-config-preview__value">凭邀请码加入</span>
-              </div>
-              <div class="sitoj-config-preview__item">
-                <span class="sitoj-config-preview__label">题目引用</span>
-                <span id="sitoj-preview-share" class="sitoj-config-preview__value">仅本团队使用</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="sitoj-step-section">
-            <div class="sitoj-step-header">
-              <span class="sitoj-step-badge" aria-hidden="true">3</span>
-              <h2 class="sitoj-step-title">加入方式与团队公告</h2>
-            </div>
-
-            <div class="sitoj-form-grid">
-              <div>
-                <label class="checkbox">
-                  <input type="checkbox" id="sitoj-enable-invite" name="enableInviteCode" value="1" {% if draft.enableInviteCode %}checked{% endif %}>
-                  凭邀请码加入
-                </label>
-                <p class="sitoj-field-hint">关闭后，私有团队由管理员添加成员，公开团队可自主加入。</p>
-              </div>
-              <div id="sitoj-invite-code-wrap">
-                <label for="sitoj-invite-code" class="sitoj-form-label">邀请码（4~64 位字母或数字）</label>
-                <div class="sitoj-input-group">
-                  <input type="text" id="sitoj-invite-code" name="inviteCode" value="{{ draft.inviteCode }}" class="textbox" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" placeholder="留空自动生成 8 位随机码">
-                  <button type="button" id="sitoj-gen-invite-code" class="sitoj-btn sitoj-btn--secondary">换一个</button>
-                </div>
-                <div id="sitoj-invite-error" class="sitoj-field-error" hidden></div>
-              </div>
-            </div>
-
-            <div id="sitoj-public-share-wrap" class="sitoj-mb-md{% if draft.preset != 'public' %} sitoj-hidden{% endif %}" style="margin-top: 0.9rem;">
-              <label class="checkbox">
-                <input type="checkbox" id="sitoj-allow-share" name="allowExternalShare" value="1" {% if draft.allowExternalShare %}checked{% endif %}>
-                允许其他团队引用题目
-              </label>
-            </div>
-
-            <div style="margin-top: 1rem;">
-              <label for="sitoj-team-bulletin" class="sitoj-form-label">团队公告（选填）</label>
-              <textarea id="sitoj-team-bulletin" name="bulletin" rows="4" class="textbox" placeholder="留空将自动生成欢迎公告">{{ draft.bulletin }}</textarea>
-            </div>
-
-            <div class="sitoj-action-row">
-              <button type="submit" class="sitoj-btn sitoj-btn--primary">创建团队</button>
-              <a href="{{ url('home_domain_create') }}" class="sitoj-meta-note" style="margin: 0;">自定义团队设置</a>
-            </div>
-          </div>
-        </form>
-        {% endif %}
-      </div>
+<div class="sj sj-stack sj-wizard" data-sj-tool="team-wizard">
+  <header class="sj-line sj-heading">
+    <div>
+      <h1>{{ _('sitoj_team_wizard') }}</h1>
+      <span>{{ _('sitoj_team_wizard_desc') }}</span>
     </div>
-  </div>
+    <a class="sj-btn" href="{{ url('home_domain') }}">返回我的团队</a>
+  </header>
+
+  {% if errorMessage %}
+    <div class="sj-alert sj-alert--error" role="alert">{{ errorMessage }}</div>
+  {% endif %}
+
+  {% if createdResult %}
+    <section class="sj-card sj-stack sj-receipt" aria-labelledby="sitoj-wizard-receipt-title">
+      <div class="sj-line">
+        <h2 id="sitoj-wizard-receipt-title">团队已创建：{{ createdResult.name }}（<code>{{ createdResult.domainId }}</code>）</h2>
+        <div class="sj-tag-group">
+          <span class="sj-tag">{{ createdResult.presetLabel }}</span>
+          <span class="sj-tag {{ 'sj-tag--ok' if createdResult.isPrivate else 'sj-tag--muted' }}">
+            {{ '私有团队' if createdResult.isPrivate else '公开团队' }}
+          </span>
+          <span class="sj-tag sj-tag--muted">
+            {% if createdResult.share == '*' %}允许外部引用{% elif createdResult.share %}指定团队引用{% else %}禁止外部引用{% endif %}
+          </span>
+        </div>
+      </div>
+
+      {% if createdResult.inviteCode %}
+        <div class="sj-summary sj-stack">
+          <div class="sj-line">
+            <span>团队邀请码：<code id="sitoj-created-invite-code" class="sj-invite-code">{{ createdResult.inviteCode }}</code></span>
+            <button type="button" id="sitoj-copy-code-btn" class="sj-btn" data-copy-source="#sitoj-created-invite-code" data-copy-toast="已复制团队邀请码">复制邀请码</button>
+          </div>
+          <div class="sj-note">加入地址：<code>{{ createdResult.joinUrl }}</code></div>
+        </div>
+      {% endif %}
+
+      {% if createdResult.inviteShareText %}
+        <div class="sj-rules">
+          <div class="sj-line">
+            <label for="sitoj-invite-share-text">班级群通知文案</label>
+            <button type="button" id="sitoj-copy-share-btn" class="sj-btn" data-copy-source="#sitoj-invite-share-text" data-copy-toast="已复制班级群通知文案">复制通知</button>
+          </div>
+          <textarea id="sitoj-invite-share-text" rows="2" readonly>{{ createdResult.inviteShareText }}</textarea>
+        </div>
+      {% endif %}
+
+      <div class="sj-actions">
+        <a href="{{ createdResult.teamUrl }}" class="sj-btn primary">进入团队首页</a>
+        <a href="{{ createdResult.rosterUrl }}" class="sj-btn">批量同步花名册</a>
+        <a href="{{ createdResult.settingsUrl or ('/d/' + createdResult.domainId + '/domain/settings') }}" class="sj-btn">团队设置</a>
+        <a href="{{ createdResult.problemUrl }}" class="sj-btn">进入团队题库</a>
+        <a href="{{ createdResult.trainingCreateUrl }}" class="sj-btn">新建题单</a>
+      </div>
+    </section>
+  {% else %}
+    <form method="post" id="sitoj-team-wizard-form" class="sj-stack" data-sitoj-submit="native" data-sitoj-guard="off" novalidate>
+      <section class="sj-card sj-rules">
+        <h2>1 · 团队信息</h2>
+        <div class="sj-fields">
+          <label for="sitoj-team-name">团队名称
+            <input type="text" id="sitoj-team-name" name="name" value="{{ draft.name }}" required maxlength="64" aria-invalid="false" placeholder="例如：2026秋 C语言1班 或 ACM集训队">
+            <span id="sitoj-name-error" class="sj-feedback" hidden role="alert"></span>
+          </label>
+          <label for="sitoj-team-id">团队 ID
+            <span class="sj-input-row">
+              <input type="text" id="sitoj-team-id" name="newTeamId" value="{{ draft.domainId }}" required minlength="4" maxlength="32" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" aria-describedby="sitoj-team-id-hint" placeholder="例如：c_2026_1">
+              <button type="button" id="sitoj-gen-team-id" class="sj-btn">生成 ID</button>
+            </span>
+            <small id="sitoj-team-id-hint">4~32 位，以英文字母开头，仅含字母、数字与下划线，不能为 system。</small>
+            <span id="sitoj-id-error" class="sj-feedback" hidden role="alert"></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="sj-card sj-stack">
+        <h2>2 · 团队类型</h2>
+        <fieldset class="sj-fieldset">
+          <legend class="sj-sr-only">选择团队类型</legend>
+          <div class="sj-preset-grid">
+            <label class="sj-preset-card{% if draft.preset == 'course' %} is-selected{% endif %}">
+              <span class="sj-line">
+                <span class="sj-preset-card__title">
+                  <input type="radio" name="preset" value="course" {% if draft.preset == 'course' %}checked{% endif %}>
+                  课程教学
+                </span>
+                <span class="sj-tag">推荐</span>
+              </span>
+              <span class="sj-note">授课、布置作业与查看班级成绩。</span>
+            </label>
+
+            <label class="sj-preset-card{% if draft.preset == 'team' %} is-selected{% endif %}">
+              <span class="sj-line">
+                <span class="sj-preset-card__title">
+                  <input type="radio" name="preset" value="team" {% if draft.preset == 'team' %}checked{% endif %}>
+                  集训 / 出题组
+                </span>
+                <span class="sj-tag sj-tag--warn">私有</span>
+              </span>
+              <span class="sj-note">团队内部训练和共同出题。</span>
+            </label>
+
+            <label class="sj-preset-card{% if draft.preset == 'public' %} is-selected{% endif %}">
+              <span class="sj-line">
+                <span class="sj-preset-card__title">
+                  <input type="radio" name="preset" value="public" {% if draft.preset == 'public' %}checked{% endif %}>
+                  公开练习区
+                </span>
+                <span class="sj-tag sj-tag--muted">开放</span>
+              </span>
+              <span class="sj-note">面向全校开放题目和题单。</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="sj-config-preview sitoj-config-preview" aria-live="polite">
+          <div><span>可见范围</span><strong id="sitoj-preview-visibility">仅本团队可见</strong></div>
+          <div><span>成员角色</span><strong id="sitoj-preview-roles">学生</strong></div>
+          <div><span>加入方式</span><strong id="sitoj-preview-join">凭邀请码加入</strong></div>
+          <div><span>题目引用</span><strong id="sitoj-preview-share">仅本团队使用</strong></div>
+        </div>
+      </section>
+
+      <section class="sj-card sj-rules">
+        <h2>3 · 加入方式与团队公告</h2>
+        <div class="sj-fields">
+          <div class="sj-check-group">
+            <label>
+              <input type="checkbox" id="sitoj-enable-invite" name="enableInviteCode" value="1" {% if draft.enableInviteCode %}checked{% endif %}>
+              <span>凭邀请码加入</span>
+            </label>
+            <small>关闭后，私有团队由教师添加成员，公开团队可自主加入。</small>
+          </div>
+          <label id="sitoj-invite-code-wrap" for="sitoj-invite-code" {% if not draft.enableInviteCode %}hidden{% endif %}>邀请码（4~64 位字母或数字）
+            <span class="sj-input-row">
+              <input type="text" id="sitoj-invite-code" name="inviteCode" value="{{ draft.inviteCode }}" autocorrect="off" autocapitalize="none" spellcheck="false" aria-invalid="false" placeholder="留空自动生成 8 位随机码">
+              <button type="button" id="sitoj-gen-invite-code" class="sj-btn">换一个</button>
+            </span>
+            <span id="sitoj-invite-error" class="sj-feedback" hidden role="alert"></span>
+          </label>
+        </div>
+
+        <div id="sitoj-public-share-wrap" class="sj-check-group" {% if draft.preset != 'public' %}hidden{% endif %}>
+          <label>
+            <input type="checkbox" id="sitoj-allow-share" name="allowExternalShare" value="1" {% if draft.allowExternalShare %}checked{% endif %}>
+            <span>允许其他团队引用题目</span>
+          </label>
+        </div>
+
+        <label for="sitoj-team-bulletin">团队公告（选填）
+          <textarea id="sitoj-team-bulletin" name="bulletin" rows="4" placeholder="留空将自动生成欢迎公告">{{ draft.bulletin }}</textarea>
+        </label>
+
+        <div class="sj-line">
+          <a href="{{ url('home_domain_create') }}" class="sj-link-quiet">自定义原生创建表单</a>
+          <button type="submit" class="sj-btn primary">创建团队</button>
+        </div>
+      </section>
+    </form>
+  {% endif %}
 </div>
-
-<script>
-(function () {
-  var form = document.getElementById('sitoj-team-wizard-form');
-  var nameInput = document.getElementById('sitoj-team-name');
-  var idInput = document.getElementById('sitoj-team-id');
-  var genIdBtn = document.getElementById('sitoj-gen-team-id');
-  var radios = Array.prototype.slice.call(document.querySelectorAll('input[name="preset"]'));
-  var presetCards = Array.prototype.slice.call(document.querySelectorAll('.sitoj-preset-card'));
-  var inviteCb = document.getElementById('sitoj-enable-invite');
-  var inviteWrap = document.getElementById('sitoj-invite-code-wrap');
-  var inviteInput = document.getElementById('sitoj-invite-code');
-  var genInviteBtn = document.getElementById('sitoj-gen-invite-code');
-  var shareWrap = document.getElementById('sitoj-public-share-wrap');
-  var allowShareCb = document.getElementById('sitoj-allow-share');
-
-  var pvVis = document.getElementById('sitoj-preview-visibility');
-  var pvRoles = document.getElementById('sitoj-preview-roles');
-  var pvJoin = document.getElementById('sitoj-preview-join');
-  var pvShare = document.getElementById('sitoj-preview-share');
-
-  var nameErr = document.getElementById('sitoj-name-error');
-  var idErr = document.getElementById('sitoj-id-error');
-  var inviteErr = document.getElementById('sitoj-invite-error');
-
-  var ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
-  var INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  var TEAM_ID_RE = /^[a-zA-Z]\w{3,31}$/;
-  var INVITE_RE = /^[a-zA-Z0-9]{4,64}$/;
-
-  function notify(msg, type) {
-    if (window.SitOjFormGuard && typeof window.SitOjFormGuard.showToast === 'function') {
-      window.SitOjFormGuard.showToast(msg, type || 'success');
-    }
-  }
-
-  function shakeEl(el) {
-    if (!el) return;
-    if (window.SitOjFormGuard && typeof window.SitOjFormGuard.triggerShake === 'function') {
-      window.SitOjFormGuard.triggerShake(el);
-      return;
-    }
-    el.classList.remove('sitoj-field-shake');
-    void el.offsetWidth;
-    el.classList.add('sitoj-field-shake');
-    window.setTimeout(function () { el.classList.remove('sitoj-field-shake'); }, 450);
-  }
-
-  function setFieldError(input, errEl, msg, shouldShake) {
-    if (!input || !errEl) return;
-    if (msg) {
-      input.setAttribute('aria-invalid', 'true');
-      input.classList.add('sitoj-field-invalid');
-      input.setAttribute('aria-describedby', errEl.id);
-      errEl.textContent = msg;
-      errEl.hidden = false;
-      if (shouldShake) shakeEl(input);
-    } else {
-      input.setAttribute('aria-invalid', 'false');
-      input.classList.remove('sitoj-field-invalid', 'sitoj-field-shake');
-      errEl.textContent = '';
-      errEl.hidden = true;
-    }
-  }
-
-  function randomStr(alphabet, len) {
-    var out = '';
-    for (var i = 0; i < len; i += 1) {
-      out += alphabet[Math.floor(Math.random() * alphabet.length)];
-    }
-    return out;
-  }
-
-  function suggestId(rawName) {
-    var year = new Date().getFullYear();
-    var suffix = randomStr(ID_ALPHABET, 4);
-    var ascii = (rawName || '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .replace(/_{2,}/g, '_');
-    var prefix = 'team';
-    if (ascii) {
-      var trimmed = ascii.replace(/^[^a-z]+/, '');
-      if (trimmed) prefix = trimmed.slice(0, 14).replace(/_+$/, '') || 'team';
-    }
-    var candidate = (prefix + '_' + year + '_' + suffix).slice(0, 32).replace(/_+$/, '');
-    if (candidate.length < 4 || candidate.toLowerCase() === 'system' || !/^[a-z]/.test(candidate)) {
-      candidate = 'team_' + year + '_' + suffix;
-    }
-    return candidate;
-  }
-
-  function getSelectedPreset() {
-    var preset = 'course';
-    radios.forEach(function (r) { if (r.checked) preset = r.value; });
-    return preset;
-  }
-
-  function syncPreview() {
-    var preset = getSelectedPreset();
-    presetCards.forEach(function (card) {
-      var radio = card.querySelector('input[type="radio"]');
-      card.classList.toggle('is-selected', Boolean(radio && radio.checked));
-    });
-
-    var inviteOn = Boolean(inviteCb && inviteCb.checked);
-    if (inviteWrap) inviteWrap.classList.toggle('sitoj-hidden', !inviteOn);
-    if (shareWrap) shareWrap.classList.toggle('sitoj-hidden', preset !== 'public');
-
-    if (pvVis) {
-      pvVis.textContent = preset === 'public' ? '公开（可浏览练习）' : (preset === 'team' ? '仅本团队可见' : '仅本团队可见');
-    }
-    if (pvRoles) {
-      pvRoles.textContent = preset === 'public' ? '平台默认角色' : (preset === 'team' ? '成员、出题人' : '学生');
-    }
-    if (pvJoin) {
-      if (inviteOn) pvJoin.textContent = '凭邀请码加入';
-      else pvJoin.textContent = preset === 'public' ? '登录后自主加入' : '管理员添加';
-    }
-    if (pvShare) {
-      if (preset === 'public' && allowShareCb && allowShareCb.checked) pvShare.textContent = '允许所有团队引用';
-      else pvShare.textContent = '仅本团队使用';
-    }
-  }
-
-  function validateName() {
-    var v = nameInput ? nameInput.value.trim() : '';
-    if (!v) return '请填写团队名称。';
-    if (v.length > 64) return '团队名称长度不能超过 64 个字符。';
-    return '';
-  }
-
-  function validateId() {
-    var raw = idInput ? idInput.value : '';
-    var v = raw.trim();
-    if (!v) return '请填写团队 ID。';
-    if (v.toLowerCase() === 'system') return '团队 ID 不能使用系统保留名称 system。';
-    if (v.length < 4 || v.length > 32) return '团队 ID 长度需为 4~32 个字符。';
-    if (!/^[a-zA-Z]/.test(v)) return '团队 ID 必须以英文字母开头。';
-    if (!TEAM_ID_RE.test(v)) return '仅支持英文字母、数字和下划线。';
-    return '';
-  }
-
-  function validateInvite() {
-    if (!inviteCb || !inviteCb.checked) return '';
-    var v = inviteInput ? inviteInput.value.trim() : '';
-    if (!v) return '';
-    if (!INVITE_RE.test(v)) return '邀请码仅支持英文字母和数字，长度 4~64 位。';
-    return '';
-  }
-
-  radios.forEach(function (r) {
-    r.addEventListener('change', function () {
-      if (inviteCb) inviteCb.checked = (r.value === 'course');
-      syncPreview();
-    });
-  });
-
-  if (inviteCb) {
-    inviteCb.addEventListener('change', function () {
-      if (!inviteCb.checked) setFieldError(inviteInput, inviteErr, '', false);
-      syncPreview();
-    });
-  }
-  if (allowShareCb) allowShareCb.addEventListener('change', syncPreview);
-
-  if (genIdBtn && idInput) {
-    genIdBtn.addEventListener('click', function () {
-      idInput.value = suggestId(nameInput ? nameInput.value : '');
-      setFieldError(idInput, idErr, '', false);
-      idInput.focus();
-    });
-  }
-  if (genInviteBtn && inviteInput) {
-    genInviteBtn.addEventListener('click', function () {
-      inviteInput.value = randomStr(INVITE_ALPHABET, 8);
-      setFieldError(inviteInput, inviteErr, '', false);
-    });
-  }
-
-  if (nameInput) {
-    nameInput.addEventListener('blur', function () { setFieldError(nameInput, nameErr, validateName(), false); });
-    nameInput.addEventListener('input', function () {
-      if (nameInput.getAttribute('aria-invalid') === 'true') setFieldError(nameInput, nameErr, validateName(), false);
-    });
-  }
-  if (idInput) {
-    idInput.addEventListener('blur', function () { setFieldError(idInput, idErr, validateId(), false); });
-    idInput.addEventListener('input', function () {
-      if (idInput.getAttribute('aria-invalid') === 'true') setFieldError(idInput, idErr, validateId(), false);
-    });
-  }
-  if (inviteInput) {
-    inviteInput.addEventListener('blur', function () { setFieldError(inviteInput, inviteErr, validateInvite(), false); });
-    inviteInput.addEventListener('input', function () {
-      if (inviteInput.getAttribute('aria-invalid') === 'true') setFieldError(inviteInput, inviteErr, validateInvite(), false);
-    });
-  }
-
-  if (form) {
-    form.addEventListener('submit', function (ev) {
-      var nMsg = validateName();
-      var iMsg = validateId();
-      var cMsg = validateInvite();
-      setFieldError(nameInput, nameErr, nMsg, Boolean(nMsg));
-      setFieldError(idInput, idErr, iMsg, Boolean(iMsg));
-      setFieldError(inviteInput, inviteErr, cMsg, Boolean(cMsg));
-      if (nMsg || iMsg || cMsg) {
-        ev.preventDefault();
-        if (nMsg && nameInput) nameInput.focus();
-        else if (iMsg && idInput) idInput.focus();
-        else if (cMsg && inviteInput) inviteInput.focus();
-      }
-    });
-  }
-
-  function bindCopy(btnId, getText, okMsg) {
-    var btn = document.getElementById(btnId);
-    if (!btn) return;
-    btn.addEventListener('click', function () {
-      var text = getText();
-      if (!text) return;
-      var done = function () {
-        var prev = btn.textContent;
-        btn.textContent = '已复制';
-        notify(okMsg, 'success');
-        window.setTimeout(function () { btn.textContent = prev; }, 2000);
-      };
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(text).then(done).catch(function () {
-          fallbackCopy(text, done);
-        });
-      } else {
-        fallbackCopy(text, done);
-      }
-    });
-  }
-
-  function fallbackCopy(text, done) {
-    var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.left = '-9999px';
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand('copy');
-      done();
-    } catch (e) {
-      notify('复制失败，请手动选中复制', 'error');
-    }
-    document.body.removeChild(ta);
-  }
-
-  bindCopy('sitoj-copy-code-btn', function () {
-    var el = document.getElementById('sitoj-created-invite-code');
-    return el ? (el.textContent || '').trim() : '';
-  }, '已复制团队邀请码');
-
-  bindCopy('sitoj-copy-share-btn', function () {
-    var el = document.getElementById('sitoj-invite-share-text');
-    return el ? el.value : '';
-  }, '已复制班级群通知文案');
-
-  syncPreview();
-})();
-</script>
 {% endblock %}

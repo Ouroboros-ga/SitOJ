@@ -11,6 +11,7 @@
   </header>
   <form method="post" id="sj-publish" data-sitoj-guard="off" novalidate>
     <input type="hidden" name="pids">
+    <input type="hidden" name="sitojAutoUnhidePids">
     <input type="hidden" name="beginAtDate"><input type="hidden" name="beginAtTime">
     <div data-step="1" class="sj-picker">
       {% include "partials/sj_picker.html" %}
@@ -59,9 +60,20 @@
         <label>个人限时（小时）<input name="contestDuration" type="number" step="any" min="0.01" value="{{ tdoc.duration | default('') }}" placeholder="留空表示不限时"></label>
         {% endif %}
       </div>
-      {% if not homework %}
+      {% if homework %}
+      <div class="sj-fields sj-check-group" data-hw-import-policy hidden>
+        {% if canHide %}
+        <label class="sj-wide">
+          <input type="checkbox" name="autoHide" checked>
+          <span>新引入的外部题目在作业截止前保持隐藏，截止后自动公开（不影响源题库与本团队已有公开题）</span>
+        </label>
+        {% else %}
+        <p class="sj-note sj-wide">当前账号缺少编辑题目权限，新引入的外部题目将以公开状态加入当前团队题库。</p>
+        {% endif %}
+      </div>
+      {% else %}
       <div class="sj-fields sj-check-group">
-        {% for key, name, checked in [['rated','计入比赛积分',tdoc.rated|default(true)],['allowViewCode','允许赛后查看代码',tdoc.allowViewCode|default(true)],['allowPrint','允许打印',tdoc.allowPrint],['allowTeam','允许组队参赛（开启后无法关闭）',tdoc.allowTeam],['keepScoreboardHidden','始终隐藏排行榜',tdoc.keepScoreboardHidden],['autoHide','隐藏题目，赛后自动公开',tdoc.autoHide|default(true)]] %}
+        {% for key, name, checked in [['rated','计入比赛积分',tdoc.rated|default(true)],['allowViewCode','允许赛后查看代码',tdoc.allowViewCode|default(true)],['allowPrint','允许打印',tdoc.allowPrint],['allowTeam','允许组队参赛（开启后无法关闭）',tdoc.allowTeam],['keepScoreboardHidden','始终隐藏排行榜',tdoc.keepScoreboardHidden],['autoHide','隐藏比赛题目，赛后自动公开（不影响源题库）',tdoc.autoHide|default(true)]] %}
         {% if key != 'autoHide' or canHide %}<label><input type="checkbox" name="{{ key }}" {% if checked %}checked{% endif %} {% if key=='allowTeam' and checked %}disabled{% endif %}>{{ name }}</label>{% endif %}
         {% endfor %}
       </div>
@@ -79,6 +91,7 @@
     <section class="sj-card sj-review" hidden data-step="3">
       <div class="sj-line"><h2 data-title></h2><span class="sj-tag" data-count></span></div>
       <div class="sj-summary" data-summary></div>
+      <div class="sj-alert sj-alert--info" data-import-summary hidden></div>
       <div data-notes></div>
       <div data-sj-preview></div>
       <div class="sj-summary" data-scope></div>

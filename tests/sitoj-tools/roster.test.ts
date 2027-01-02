@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+    buildRosterTemplateCsv,
     executeRosterSync,
     parseRosterCsv,
     planRosterSync,
@@ -161,4 +162,15 @@ test('用户名与学号相同但账号已绑定其他学号时，拦截整个�
     await assert.rejects(executeRosterSync(plan, store));
     assert.equal(store.users.length, 1);
     assert.equal(store.domainUsers.length, 0);
+});
+
+test('buildRosterTemplateCsv outputs UTF-8 BOM standard template that parses cleanly', () => {
+    const csv = buildRosterTemplateCsv();
+    assert.equal(csv.startsWith('\uFEFF'), true);
+    assert.ok(csv.includes('学号,姓名,分组,团队内显示名,初始密码\r\n'));
+    const parsed = parseRosterCsv(csv);
+    assert.equal(parsed.errors.length, 0);
+    assert.equal(parsed.rows.length, 2);
+    assert.equal(parsed.rows[0].studentId, '20260001');
+    assert.equal(parsed.rows[1].displayName, 'A12-图灵打字机');
 });

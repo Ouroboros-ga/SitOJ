@@ -2,11 +2,19 @@
 {% block domain_content %}
 {{ set(UiContext, 'roles', roles.map(eval('(i) => i._id'))) }}
 {{ set(UiContext, 'canForceJoin', model.system.get('server.allowInvite') or handler.user.hasPriv(PRIV.PRIV_MANAGE_ALL_DOMAIN)) }}
-{% set labels = {student:'学生', teacher:'教师', coach:'教练', guest:'访客', default:'默认成员', admin:'管理员', root:'负责人', member:'成员', setter:'出题人'} %}
-<div class="sj sj-card sj-members">
-  <header class="sj-line">
-    <h1>成员管理</h1>
-    <button type="button" class="sj-btn primary" name="add_user">添加成员</button>
+{% set labels = {student:'学生', teacher:'教师', coach:'教练', guest:'访客', default:'默认成员', admin:'管理员', root:'负责人', member:'成员', setter:'出题人', banned:'已停用'} %}
+<div class="sj sj-card sj-members" data-inline-update-url="{{ inlineUpdateUrl }}" data-group-names="{{ groupNames | json }}">
+  <header class="sj-line sj-members-head">
+    <div>
+      <h1>成员管理</h1>
+      <span class="sj-note">{{ handler.domain.name }}</span>
+    </div>
+    <div class="sj-line sj-members-shortcuts">
+      {% if rosterSyncUrl and rosterSyncUrl != '#' %}<a class="sj-btn" href="{{ rosterSyncUrl }}">同步花名册</a>{% endif %}
+      {% if groupsManageUrl and groupsManageUrl != '#' %}<a class="sj-btn" href="{{ groupsManageUrl }}">管理分组</a>{% endif %}
+      {% if settingsUrl and settingsUrl != '#' %}<a class="sj-btn" href="{{ settingsUrl }}">团队设置</a>{% endif %}
+      <button type="button" class="sj-btn primary" name="add_user">添加成员</button>
+    </div>
   </header>
   <div class="sj-line sj-member-controls">
     <input type="search" aria-label="查找成员" placeholder="{{ '搜索姓名、学号或用户名' if privateInfo else '搜索用户名或用户编号' }}" data-member-query>
@@ -15,22 +23,24 @@
     </select>{% endif %}
     <span role="status" class="sj-note" data-member-count>共 {{ members.length }} 人</span>
   </div>
+  <div class="sj-feedback" data-member-feedback hidden role="alert"></div>
   <div class="sj-scroll domain-users">
     <table>
       <thead><tr>
         <th><input type="checkbox" data-member-all aria-label="全选当前成员"></th>
-        <th>成员</th>{% if privateInfo %}<th>学号</th>{% endif %}<th>分组</th><th>角色</th>
+        <th>成员</th>{% if privateInfo %}<th>学号</th>{% endif %}<th>分组</th><th>角色</th><th>快捷操作</th>
       </tr></thead>
       <tbody>
         {% for m in members %}
-          <tr data-uid="{{ m.person._id }}" data-member>
+          <tr data-uid="{{ m.person._id }}" data-member data-display-name="{{ m.person.displayName or '' }}" data-uname="{{ m.person.uname }}" data-member-groups="{{ m.groups | json }}">
             <td><input type="checkbox" aria-label="选择 {{ m.person.uname }}" {% if m.fixed %}disabled{% endif %}></td>
-            <td><a href="{{ url('user_detail',uid=m.person._id) }}"><b>{{ m.person.displayName or m.person.uname }}</b></a>
-              {% if not m.person.join %}<span class="not-joined">未加入</span>{% endif %}
-              <small>{{ m.person.uname + ' · ' if m.person.displayName }}#{{ m.person._id }}</small>
+            <td>
+              <a href="{{ url('user_detail',uid=m.person._id) }}"><b data-member-display>{{ m.person.displayName or m.person.uname }}</b></a>
+              {% if m.isBanned %}<span class="sj-warm">已停用</span>{% elif not m.person.join %}<span class="not-joined">未加入</span>{% endif %}
+              <small data-member-meta>{{ m.person.uname + ' · ' if m.person.displayName }}#{{ m.person._id }}</small>
             </td>
             {% if privateInfo %}<td>{{ m.studentId or '—' }}</td>{% endif %}
-            <td>{% for group in m.groups %}<span data-group>{{ group }}</span>{% else %}—{% endfor %}</td>
+            <td data-member-group-cell>{% for group in m.groups %}<span data-group>{{ group }}</span>{% else %}—{% endfor %}</td>
             <td>
               {% if m.fixed %}{{ '负责人' if m.person._id == handler.domain.owner else labels[m.role] or m.role }}{% else %}
               <select name="role" aria-label="{{ m.person.uname }} 的角色">
@@ -38,6 +48,13 @@
                   <option value="{{ role._id }}" {% if role._id == m.role %}selected{% endif %}>{{ labels[role._id] or role._id }}</option>
                 {% endif %}{% endfor %}
               </select>
+              {% endif %}
+            </td>
+            <td>
+              {% if m.canInlineEdit %}
+                <button type="button" class="sj-btn sj-btn--sm" data-member-edit>调整分组/显示名</button>
+              {% else %}
+                <span class="sj-note">—</span>
               {% endif %}
             </td>
           </tr>
@@ -50,5 +67,33 @@
     <button class="sj-btn" type="button" name="set_roles" disabled>设置所选成员角色</button>
     <button class="sj-btn" type="button" name="remove_selected" disabled>移除所选成员</button>
   </div>
+  <dialog class="sj-dialog sj-member-dialog" data-member-edit-dialog aria-label="调整成员分组与显示名">
+    <form method="post" data-sitoj-guard="off" data-member-edit-form class="sj-stack">
+      <div class="sj-line">
+        <h2 data-dialog-member-title>调整成员资料</h2>
+        <button type="button" class="sj-btn" data-dialog-close>关闭</button>
+      </div>
+      <input type="hidden" name="uid">
+      <label class="sj-field">团队内显示名
+        <input type="text" name="displayName" maxlength="40" placeholder="留空则显示默认用户名">
+      </label>
+      <fieldset class="sj-fieldset">
+        <legend>所属分组</legend>
+        <div class="sj-check-grid" data-dialog-groups>
+          {% for group in groupNames %}
+            <label class="sj-check-pill"><input type="checkbox" name="groups" value="{{ group }}"><span>{{ group }}</span></label>
+          {% else %}
+            <span class="sj-note">当前团队暂无分组，可先前往「管理分组」创建。</span>
+          {% endfor %}
+        </div>
+        <p class="sj-note">若移出某分组的最后一名成员，保存时系统将同步移除该空分组。</p>
+      </fieldset>
+      <div class="sj-feedback" data-dialog-error hidden role="alert"></div>
+      <div class="sj-line">
+        <button type="button" class="sj-btn" data-dialog-cancel>取消</button>
+        <button type="submit" class="sj-btn primary" data-dialog-save>保存修改</button>
+      </div>
+    </form>
+  </dialog>
 </div>
 {% endblock %}

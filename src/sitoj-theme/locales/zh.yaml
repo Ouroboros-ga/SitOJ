@@ -106,6 +106,7 @@ sitoj_print: 打印任务
 sitoj_balloon: 气球配送
 sitoj_problem_create: 新建题目
 sitoj_problem_edit: 编辑题目
+sitoj_settings: 团队设置
 sitoj_sharing: 团队代码共享
 sitoj_register: 注册账号
 sitoj_team_join: 加入团队

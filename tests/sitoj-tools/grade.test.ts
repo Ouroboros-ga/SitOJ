@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { aggregateCourseGrades, extractContestScore } from '../../src/sitoj-tools/lib/grade';
+import {
+    aggregateCourseGrades,
+    computeEqualWeights,
+    detectMixedScoringRules,
+    extractContestScore,
+    summarizeWeightTotal,
+} from '../../src/sitoj-tools/lib/grade';
 
 test('extractContestScore handles homework, acm, oi/ioi, and missing status', () => {
     assert.equal(extractContestScore('homework', undefined), 0);
@@ -96,4 +102,39 @@ test('aggregateCourseGrades rejects empty contest selection or negative weight',
         }),
         /非负数字/,
     );
+});
+
+test('computeEqualWeights and summarizeWeightTotal keep exact unity sum without float drift', () => {
+    assert.deepEqual(computeEqualWeights(0), []);
+    assert.deepEqual(computeEqualWeights(1), [1]);
+    assert.deepEqual(computeEqualWeights(4), [0.25, 0.25, 0.25, 0.25]);
+    const three = computeEqualWeights(3);
+    assert.deepEqual(three, [0.33, 0.33, 0.34]);
+    const sum = summarizeWeightTotal(three);
+    assert.equal(sum.total, 1);
+    assert.equal(sum.isUnity, true);
+    assert.equal(sum.label, '1.00');
+});
+
+test('detectMixedScoringRules flags homework + XCPC/OI mixes and stays silent for uniform rules', () => {
+    const uniform = detectMixedScoringRules([
+        { title: '作业 1', rule: 'homework' },
+        { title: '作业 2', rule: 'homework' },
+    ]);
+    assert.equal(uniform.hasMixedRules, false);
+
+    const mixedAcm = detectMixedScoringRules([
+        { title: '第一次作业', rule: 'homework' },
+        { title: '周末选拔赛', rule: 'acm' },
+    ]);
+    assert.equal(mixedAcm.hasMixedRules, true);
+    assert.match(mixedAcm.warningDetail, /过题数/);
+    assert.match(mixedAcm.conversionTip, /折算建议/);
+
+    const mixedOi = detectMixedScoringRules([
+        { title: '第一次作业', rule: 'homework' },
+        { title: '期中测试', rule: 'oi' },
+    ]);
+    assert.equal(mixedOi.hasMixedRules, true);
+    assert.equal(mixedOi.categories.length, 2);
 });

@@ -8,27 +8,10 @@ import {
     TRAINING_DAG_TEMPLATES,
 } from './ux-helpers-core';
 
-const WORKFLOW_STORAGE_KEY = 'sitoj_workflow_collapsed';
 const INJECTED_ATTR = 'data-sitoj-ux-injected';
 
 function getPageName(): string {
     return document.documentElement.dataset.page || '';
-}
-
-function readWorkflowCollapsed(): boolean {
-    try {
-        return window.localStorage.getItem(WORKFLOW_STORAGE_KEY) === '1';
-    } catch {
-        return false;
-    }
-}
-
-function saveWorkflowCollapsed(collapsed: boolean): void {
-    try {
-        window.localStorage.setItem(WORKFLOW_STORAGE_KEY, collapsed ? '1' : '0');
-    } catch {
-        // 忽略无痕模式或存储受限环境异常
-    }
 }
 
 function dispatchValueEvents(el: HTMLInputElement | HTMLTextAreaElement): void {
@@ -88,106 +71,6 @@ function enhanceDomainCreatePage(): void {
             code,
             '（4~32 位，以英文字母开头，仅含字母、数字与下划线）',
         ]);
-    }
-}
-
-function enhanceDomainDashboardPage(): void {
-    const mainColumn = document.querySelector<HTMLElement>('.medium-9, .main .section__body, .domain-dashboard');
-    if (!mainColumn) return;
-    if (document.querySelector(`[${INJECTED_ATTR}="workflow-card"]`)) return;
-
-    const { prefix } = extractDomainPrefix(window.location.pathname);
-
-    const details = makeEl('details', 'sitoj-workflow-card');
-    details.setAttribute(INJECTED_ATTR, 'workflow-card');
-    details.open = !readWorkflowCollapsed();
-
-    const summary = makeEl('summary', 'sitoj-workflow-card__summary');
-    const summaryLabel = makeEl('span', 'sitoj-workflow-card__title', '团队教学与办赛 4 步指引');
-    const summaryState = makeEl('span', 'sitoj-workflow-card__toggle', details.open ? '收起' : '展开');
-    summary.append(summaryLabel, summaryState);
-    details.appendChild(summary);
-
-    details.addEventListener('toggle', () => {
-        summaryState.textContent = details.open ? '收起' : '展开';
-        saveWorkflowCollapsed(!details.open);
-    });
-
-    const body = makeEl('div', 'sitoj-workflow-card__body');
-    const list = makeEl('ol', 'sitoj-workflow-steps');
-
-    const steps: Array<{
-        num: string;
-        title: string;
-        desc: string;
-        links: Array<{ label: string; href: string }>;
-    }> = [
-        {
-            num: '1',
-            title: '准备题目',
-            desc: '维护本团队专属题库，或从公开题库引入现成题目。',
-            links: [
-                { label: '团队题库', href: `${prefix}/p` },
-                { label: '从公开题库引入', href: '/d/system/p' },
-            ],
-        },
-        {
-            num: '2',
-            title: '加入成员',
-            desc: '批量导入学号名单，或向学生发放团队邀请码自助入队。',
-            links: [
-                { label: '花名册', href: `${prefix}/domain/roster-sync` },
-                { label: '邀请码与加入方式', href: `${prefix}/domain/join_applications` },
-            ],
-        },
-        {
-            num: '3',
-            title: '发布任务',
-            desc: '编排章节题单，并可直接转为比赛或课程作业。',
-            links: [
-                { label: '新建题单', href: `${prefix}/training/create` },
-                { label: '题单转为作业或比赛', href: `${prefix}/domain/training-to-contest` },
-                { label: '布置作业', href: `${prefix}/homework/create` },
-            ],
-        },
-        {
-            num: '4',
-            title: '导出成绩',
-            desc: '按权重汇总多场作业与比赛，导出成绩单。',
-            links: [
-                { label: '成绩单', href: `${prefix}/domain/grade-export` },
-            ],
-        },
-    ];
-
-    for (const step of steps) {
-        const li = makeEl('li', 'sitoj-workflow-step');
-        const head = makeEl('div', 'sitoj-workflow-step__head');
-        const numBadge = makeEl('span', 'sitoj-step-badge', step.num);
-        const titleEl = makeEl('strong', 'sitoj-workflow-step__title', step.title);
-        head.append(numBadge, titleEl);
-
-        const descEl = makeEl('p', 'sitoj-workflow-step__desc', step.desc);
-        const linkRow = makeEl('div', 'sitoj-workflow-step__links');
-        for (const item of step.links) {
-            const a = makeEl('a', 'sitoj-workflow-link', item.label);
-            a.href = item.href;
-            linkRow.appendChild(a);
-        }
-
-        li.append(head, descEl, linkRow);
-        list.appendChild(li);
-    }
-
-    body.appendChild(list);
-    details.appendChild(body);
-
-    if (mainColumn.classList.contains('medium-9')) {
-        mainColumn.prepend(details);
-    } else if (mainColumn.closest('.section')) {
-        mainColumn.closest('.section')!.before(details);
-    } else {
-        mainColumn.prepend(details);
     }
 }
 
@@ -388,8 +271,6 @@ export function initSitOjUxHelper(): void {
 
     if (page === 'domain_create' || page === 'home_domain_create') {
         enhanceDomainCreatePage();
-    } else if (page === 'domain_dashboard' || page === 'domain_manage') {
-        enhanceDomainDashboardPage();
     } else if (page === 'training_detail') {
         enhanceTrainingDetailPage();
     } else if (

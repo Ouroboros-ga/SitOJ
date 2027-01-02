@@ -2,6 +2,9 @@
 
 面向课程教师和竞赛组织者的 HydroOJ 教务插件。安装后，教师可以在浏览器里完成从建班到导出成绩的操作，无需在个人电脑上安装客户端。
 
+> [!IMPORTANT]
+> 本插件与同仓库的 `sitoj-theme` 配套使用，共享 `sj-*` 设计系统与前端交互增强模块。部署时请在 Hydro `addon.json` 中同时启用 `@hydrooj/ui-default`、`sitoj-theme` 与 `sitoj-tools`（且 `@hydrooj/ui-default` 位于 `sitoj-theme` 之前）；未加载前端增强脚本时，四个教务页面的原生表单 POST 仍可完成核心提交。
+
 [插件安装步骤](../../README.md#在已有-hydrooj-实例上启用插件) · [路由与权限实现](./index.ts) · [单元测试](../../tests/sitoj-tools/)
 
 ## 入口与权限

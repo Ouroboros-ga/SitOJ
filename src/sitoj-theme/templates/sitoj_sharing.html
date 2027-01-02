@@ -1,14 +1,22 @@
 {% extends "layout/basic.html" %}
 {% block content %}
-<div class="sj" data-view="settings">
-  <header class="sj-line sj-heading"><div><h1>团队设置</h1>{{ handler.domain.name }}</div>
-    <div class="sj-line"><a href="{{ url('domain_dashboard') }}">团队管理</a><button type="button" class="sj-btn primary" data-student-preview>预览学生视角</button></div>
+<div class="sj sj-stack" data-view="settings">
+  <header class="sj-line sj-heading">
+    <div><h1>团队设置</h1>{{ handler.domain.name }}</div>
+    <div class="sj-line">
+      <button type="button" class="sj-btn primary" data-student-preview>预览学生视角</button>
+      <a class="sj-btn" href="{{ url('domain_dashboard', query={classic: 1}) }}">原生高级管理</a>
+    </div>
   </header>
+  <nav class="sj-tabs" aria-label="团队设置分类">
+    <a href="{{ url('sitoj_settings', query={tab: 'basic'}) }}">基础信息与入队</a>
+    <a href="{{ url('sitoj_settings', query={tab: 'sharing'}) }}" aria-current="page">代码共享规则</a>
+    <a href="{{ url('sitoj_settings', query={tab: 'groups'}) }}">分组与角色</a>
+  </nav>
   <div class="sj-stack">
     <form class="sj-card" method="post" data-sitoj-guard="off" data-sharing="{{ handler.domain.name }}" data-enabled="{{ 'yes' if sharing.enabled else 'no' }}">
       <div class="sj-line">
         <h2><i data-symbol="code"></i>团队代码共享</h2>
-        {% if courses.length > 1 %}<nav class="sj-switch" aria-label="切换团队">{% for c in courses %}<a href="{{ c.href }}" {% if c.current %}aria-current="page"{% endif %}>{{ c.name }}</a>{% endfor %}</nav>{% endif %}
       </div>
       <div class="sj-line sj-share-toggle">
         <div><label for="sj-toggle"><b>允许成员互看代码</b></label><div>包括已通过和未通过的代码。</div></div>

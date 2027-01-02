@@ -9,8 +9,7 @@ export function invalidateLibraryTagCache(domainId?: string) {
     tagCache.invalidate(domainId);
 }
 
-async function loadDomainTopics(h: Handler): Promise<TopicStat[]> {
-    const domainId = h.domain._id;
+export async function loadDomainTopicsById(domainId: string): Promise<TopicStat[]> {
     const cached = tagCache.get(domainId);
     if (cached) return cached;
 
@@ -18,6 +17,10 @@ async function loadDomainTopics(h: Handler): Promise<TopicStat[]> {
     const stats = aggregateDomainTags(docs.map((p: { tag?: string[] }) => p.tag));
     tagCache.set(domainId, stats);
     return stats;
+}
+
+async function loadDomainTopics(h: Handler): Promise<TopicStat[]> {
+    return loadDomainTopicsById(h.domain._id);
 }
 
 export async function libraryPage(h: Handler) {

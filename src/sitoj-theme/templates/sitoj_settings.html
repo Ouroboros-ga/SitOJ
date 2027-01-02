@@ -1,0 +1,289 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<div class="sj sj-stack" data-view="settings" data-sj-tool="team-settings">
+  <header class="sj-line sj-heading">
+    <div>
+      <h1>团队设置</h1>
+      <span>{{ handler.domain.name }}</span>
+    </div>
+    <div class="sj-line">
+      {% if activeTab == 'sharing' %}
+        <button type="button" class="sj-btn primary" data-student-preview>预览学生视角</button>
+      {% endif %}
+      <a class="sj-btn" href="{{ classicLinks.dashboard }}">原生高级管理</a>
+    </div>
+  </header>
+
+  <nav class="sj-tabs" aria-label="团队设置分类">
+    <a href="{{ tabLinks.basic }}" {% if activeTab == 'basic' %}aria-current="page"{% endif %}>基础信息与入队</a>
+    <a href="{{ tabLinks.sharing }}" {% if activeTab == 'sharing' %}aria-current="page"{% endif %}>代码共享规则</a>
+    <a href="{{ tabLinks.groups }}" {% if activeTab == 'groups' %}aria-current="page"{% endif %}>分组与角色</a>
+  </nav>
+
+  {% if errorMessage %}
+    <div class="sj-alert sj-alert--error" role="alert">{{ errorMessage }}</div>
+  {% endif %}
+  {% if savedMessage %}
+    <div class="sj-alert sj-alert--ok" role="status">{{ savedMessage }}</div>
+  {% endif %}
+
+  {% if activeTab == 'basic' %}
+    {% if isSystemDomain %}
+      <section class="sj-card">
+        <h2>全校主站基础信息</h2>
+        <p class="sj-note">全校主站名称、公告与系统级注册配置请在系统管理中维护。下方代码共享规则与分组管理可直接在此配置。</p>
+      </section>
+    {% else %}
+      <form method="post" class="sj-stack" data-sitoj-guard="off" data-sj-basic-form novalidate>
+        <input type="hidden" name="operation" value="save_basic">
+        <section class="sj-card sj-rules">
+          <h2>基础信息与题目引用</h2>
+          <div class="sj-fields">
+            <label>团队名称
+              <input type="text" name="name" value="{{ basic.name }}" required maxlength="64" placeholder="填写课程班级或团队名称">
+            </label>
+            <label>团队编号
+              <input type="text" value="{{ handler.domain._id }}" readonly>
+            </label>
+            <label>外部引用题目
+              <select name="shareMode" data-share-mode>
+                <option value="none" {% if basic.shareMode == 'none' %}selected{% endif %}>仅本团队使用（禁止外部引用）</option>
+                <option value="all" {% if basic.shareMode == 'all' %}selected{% endif %}>允许全校其他团队引用</option>
+                <option value="custom" {% if basic.shareMode == 'custom' %}selected{% endif %}>仅允许指定团队引用</option>
+              </select>
+            </label>
+            <label data-share-custom-wrap {% if basic.shareMode != 'custom' %}hidden{% endif %}>允许引用的团队 ID
+              <input type="text" name="shareCustom" value="{{ basic.shareCustom }}" placeholder="多个团队 ID 用逗号分隔，如 c_2026_1,c_2026_2">
+            </label>
+          </div>
+          <label>团队简介与公告（支持 Markdown）
+            <textarea name="bulletin" rows="5" placeholder="展示在团队首页公告栏">{{ basic.bulletin }}</textarea>
+          </label>
+        </section>
+
+        <section class="sj-card sj-rules">
+          <h2>成员入队方式</h2>
+          <div class="sj-fields">
+            <label>开放加入方式
+              <select name="joinMethod" data-join-method>
+                <option value="0" {% if basic.joinMethod == 0 %}selected{% endif %}>暂不开放自行加入（仅由教师添加或花名册同步）</option>
+                <option value="1" {% if basic.joinMethod == 1 %}selected{% endif %}>登录用户可直接加入</option>
+                <option value="2" {% if basic.joinMethod == 2 %}selected{% endif %}>凭团队邀请码加入</option>
+              </select>
+            </label>
+            <label data-join-code-wrap {% if basic.joinMethod != 2 %}hidden{% endif %}>团队邀请码
+              <span class="sj-input-row">
+                <input type="text" name="joinCode" value="{{ basic.joinCode }}" maxlength="64" autocomplete="off" spellcheck="false" placeholder="4~64 位字母或数字" data-join-code-input>
+                <button type="button" class="sj-btn" data-gen-join-code>随机生成</button>
+                <button type="button" class="sj-btn" data-copy-text="{{ basic.joinCode }}" data-copy-source="[data-join-code-input]">复制邀请码</button>
+              </span>
+            </label>
+            <label data-join-extra {% if basic.joinMethod == 0 %}hidden{% endif %}>加入后默认角色
+              <select name="joinRole">
+                {% for role in assignableRoles %}
+                  <option value="{{ role.id }}" {% if role.id == basic.joinRole %}selected{% endif %}>{{ role.label }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label data-join-extra {% if basic.joinMethod == 0 %}hidden{% endif %}>加入后自动分配分组（可选）
+              <select name="joinGroup">
+                <option value="">不自动分配分组</option>
+                {% for g in groupNames %}
+                  <option value="{{ g }}" {% if g == basic.joinGroup %}selected{% endif %}>{{ g }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label data-join-extra {% if basic.joinMethod == 0 %}hidden{% endif %}>加入有效期（留空表示长期有效）
+              <input type="datetime-local" name="joinExpire" value="{{ basic.joinExpire }}">
+            </label>
+          </div>
+
+          {% if basic.joinMethod != 0 %}
+            <div class="sj-summary sj-join-links">
+              <div class="sj-line">
+                <span>直达入队链接：<code>{{ basic.directJoinUrl }}</code></span>
+                <button type="button" class="sj-btn" data-copy-text="{{ basic.directJoinUrl }}">复制入队链接</button>
+              </div>
+              {% if basic.inviteShareText %}
+                <div class="sj-line">
+                  <span>单邀请码入口：<code>{{ basic.quickJoinUrl }}</code></span>
+                  <button type="button" class="sj-btn" data-copy-text="{{ basic.inviteShareText }}">复制班级群通知</button>
+                </div>
+              {% endif %}
+            </div>
+          {% endif %}
+
+          <div class="sj-feedback" data-basic-error hidden role="alert"></div>
+          <div class="sj-line">
+            <span class="sj-note">保存后立即生效，不会影响已加入成员的现有角色。</span>
+            <button type="submit" class="sj-btn primary">保存基础信息</button>
+          </div>
+        </section>
+      </form>
+    {% endif %}
+
+  {% elif activeTab == 'sharing' %}
+    <form class="sj-card" method="post" data-sitoj-guard="off" data-sharing="{{ handler.domain.name }}" data-enabled="{{ 'yes' if sharing.enabled else 'no' }}">
+      <input type="hidden" name="operation" value="save_sharing">
+      <div class="sj-line">
+        <h2><i data-symbol="code"></i>团队代码共享</h2>
+      </div>
+      <div class="sj-line sj-share-toggle">
+        <div><label for="sj-toggle"><b>允许成员互看代码</b></label><div>包括已通过和未通过的代码。</div></div>
+        <label><span data-enabled-label></span><input id="sj-toggle" type="checkbox" role="switch" name="enabled" aria-label="允许成员互看代码" {% if sharing.enabled %}checked{% endif %}></label>
+      </div>
+      <div class="sj-share-options">
+        <label>作业代码<select name="homework"><option value="never">仅本人和授权教师可见</option><option value="after" {% if sharing.homework %}selected{% endif %}>截止后开放</option></select></label>
+        <label>比赛代码<select name="contest"><option value="never">仅本人和裁判可见</option><option value="after" {% if sharing.contest %}selected{% endif %}>赛后开放</option></select></label>
+      </div>
+      <div class="sj-summary">更改仅影响本团队，包括历史提交。公开练习不受影响。</div>
+      <div class="sj-line"><span role="status" class="sj-ok" data-save-state>{% if sharingSaved %}已保存{% endif %}</span>
+        <button class="sj-btn primary" name="confirm" value="save">保存设置</button>
+      </div>
+    </form>
+    <section class="sj-card">
+      <h2><i data-symbol="eye"></i>代码可见范围</h2>
+      <div class="sj-scroll"><table><thead><tr><th>来源</th><th>进行中</th><th>结束后</th></tr></thead>
+        <tbody>{% for kind,title in {public:'公开练习',team:'团队练习',homework:'作业',contest:'比赛'} %}
+          <tr data-source="{{ kind }}"><td>{{ title }}</td><td></td><td></td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      <p class="sj-note">作业允许补交时，以补交截止时间为准。比赛还需允许赛后查看代码并已解榜。</p>
+    </section>
+
+    <dialog class="sj-dialog" data-sharing-dialog aria-labelledby="sj-setting-title" aria-describedby="sj-setting-change">
+      <h2 id="sj-setting-title"></h2>
+      <p id="sj-setting-change" class="sj-summary"></p>
+      <div class="sj-line">
+        <button type="button" class="sj-btn" data-cancel autofocus>取消</button>
+        <button type="button" class="sj-btn primary" data-approve></button>
+      </div>
+    </dialog>
+    <dialog class="sj-dialog" data-student-dialog aria-label="学生视角">
+      <div class="sj-line"><h2>学生视角 · {{ handler.domain.name }}</h2><button type="button" class="sj-btn" data-close>关闭</button></div>
+      <p class="sj-note">同学提交</p><div data-viewer></div>
+    </dialog>
+
+  {% elif activeTab == 'groups' %}
+    <section class="sj-card sj-stack">
+      <div class="sj-line">
+        <h2>教学分组管理</h2>
+        <span class="sj-note">共 {{ groupCards.length }} 个分组 · 每个分组至少包含 1 名成员，清空成员将自动移除空分组</span>
+      </div>
+      <form method="post" class="sj-stack sj-group-create-box" data-group-create-form data-sitoj-guard="off" novalidate>
+        <input type="hidden" name="operation" value="create_group">
+        <div class="sj-line sj-group-create">
+          <input type="text" name="groupName" value="{{ groupDraft.groupName or '' }}" maxlength="32" required placeholder="输入新分组名称，如：1 班、实验 A 组" aria-label="新分组名称">
+          <input type="search" placeholder="{{ '按学号、姓名或用户名筛选初始成员' if privateInfo else '按姓名或用户名筛选初始成员' }}" data-group-member-filter aria-label="筛选初始成员">
+          <span class="sj-note" data-group-selected-count>已选 {{ groupDraft.uids.length if groupDraft and groupDraft.uids else 0 }} 人</span>
+          <button type="submit" class="sj-btn primary" {% if not members.length %}disabled{% endif %}>新建分组</button>
+        </div>
+        {% if members.length %}
+          <div class="sj-group-picker-list">
+            {% for m in members %}
+              <label class="sj-group-member-opt" data-member-search="{{ (m.displayName + ' ' + m.uname + ' ' + (m.studentId if privateInfo else '')).toLowerCase() }}">
+                <input type="checkbox" name="uids" value="{{ m.uid }}" {% if groupDraft and groupDraft.uids and groupDraft.uids.includes(m.uid) %}checked{% endif %}>
+                <span><b>{{ m.displayName }}</b> <small>{{ m.uname }}{% if privateInfo and m.studentId %} · {{ m.studentId }}{% endif %} · {{ m.roleLabel }}</small></span>
+              </label>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="sj-note">当前团队尚无已加入成员，请先在「花名册」或「成员管理」添加成员后再创建分组。</p>
+        {% endif %}
+        <div class="sj-feedback" data-group-create-error hidden role="alert"></div>
+      </form>
+
+      {% if groupCards.length == 0 %}
+        <p class="sj-empty">暂无分组。可先新建分组，或在花名册同步时通过「分组」列自动创建。</p>
+      {% else %}
+        <div class="sj-group-list">
+          {% for g in groupCards %}
+            <article class="sj-group-card" data-group-card data-group-name="{{ g.name }}">
+              <header class="sj-line">
+                <div>
+                  <h3>{{ g.name }}</h3>
+                  <span class="sj-note">{{ g.count }} 名成员</span>
+                </div>
+                <div class="sj-line">
+                  <button type="button" class="sj-btn" data-toggle-group-editor>管理成员</button>
+                  <button type="button" class="sj-btn" data-toggle-group-rename>重命名</button>
+                  <form method="post" data-sitoj-guard="off" data-confirm="确认删除分组「{{ g.name }}」？成员账号与历史成绩会保留。">
+                    <input type="hidden" name="operation" value="delete_group">
+                    <input type="hidden" name="groupName" value="{{ g.name }}">
+                    <button type="submit" class="sj-btn sj-btn--danger">删除</button>
+                  </form>
+                </div>
+              </header>
+
+              <form method="post" class="sj-line sj-group-rename" data-group-rename-form data-sitoj-guard="off" hidden>
+                <input type="hidden" name="operation" value="rename_group">
+                <input type="hidden" name="oldGroupName" value="{{ g.name }}">
+                <input type="text" name="newGroupName" value="{{ g.name }}" maxlength="32" required aria-label="分组新名称">
+                <button type="submit" class="sj-btn primary">确认重命名</button>
+                <button type="button" class="sj-btn" data-cancel-group-rename>取消</button>
+              </form>
+
+              <div class="sj-group-chips">
+                {% for m in g.members %}
+                  <span class="sj-chip">{{ m.displayName }}{% if privateInfo and m.studentId %}（{{ m.studentId }}）{% endif %}</span>
+                {% else %}
+                  <span class="sj-note">尚未分配成员</span>
+                {% endfor %}
+              </div>
+
+              <form method="post" class="sj-group-editor" data-group-members-form data-sitoj-guard="off" hidden>
+                <input type="hidden" name="operation" value="update_group_members">
+                <input type="hidden" name="groupName" value="{{ g.name }}">
+                <div class="sj-line sj-group-search-bar">
+                  <input type="search" placeholder="{{ '按学号、姓名或用户名搜索成员' if privateInfo else '按姓名或用户名搜索成员' }}" data-group-member-filter aria-label="搜索可加入成员">
+                  <span class="sj-note" data-group-selected-count>已选 {{ g.count }} 人</span>
+                </div>
+                <div class="sj-group-picker-list">
+                  {% for m in members %}
+                    <label class="sj-group-member-opt" data-member-search="{{ (m.displayName + ' ' + m.uname + ' ' + (m.studentId if privateInfo else '')).toLowerCase() }}">
+                      <input type="checkbox" name="uids" value="{{ m.uid }}" {% if g.uids.includes(m.uid) %}checked{% endif %}>
+                      <span><b>{{ m.displayName }}</b> <small>{{ m.uname }}{% if privateInfo and m.studentId %} · {{ m.studentId }}{% endif %} · {{ m.roleLabel }}</small></span>
+                    </label>
+                  {% else %}
+                    <p class="sj-note">当前团队暂无可选成员。</p>
+                  {% endfor %}
+                </div>
+                <p class="sj-note">若取消全部成员并保存，该空分组将自动移除。</p>
+                <div class="sj-line">
+                  <button type="button" class="sj-btn" data-cancel-group-editor>收起</button>
+                  <button type="submit" class="sj-btn primary">保存分组成员</button>
+                </div>
+              </form>
+            </article>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </section>
+
+    <section class="sj-card sj-stack">
+      <div class="sj-line">
+        <h2>角色说明</h2>
+        <div class="sj-line">
+          <a class="sj-btn" href="{{ url('domain_user') }}">前往成员管理调整角色</a>
+          <a class="sj-link-quiet" href="{{ classicLinks.roles }}">原生角色设置</a>
+          <a class="sj-link-quiet" href="{{ classicLinks.permissions }}">原生权限矩阵</a>
+        </div>
+      </div>
+      <div class="sj-scroll">
+        <table>
+          <thead><tr><th>角色</th><th>人数</th><th>职责说明</th></tr></thead>
+          <tbody>
+            {% for role in roleSummaries %}
+              <tr>
+                <td><b>{{ role.label }}</b> <small class="sj-note">{{ role.id }}</small></td>
+                <td>{{ role.count }} 人</td>
+                <td>{{ role.description }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

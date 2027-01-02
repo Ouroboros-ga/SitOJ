@@ -15,11 +15,13 @@ import {
 import type { Context } from 'hydrooj';
 import {
     aggregateCourseGrades,
+    detectMixedScoringRules,
     type ContestScoreEntry,
     type ContestSelection,
     type GradeUser,
 } from './lib/grade';
 import {
+    buildRosterTemplateCsv,
     executeRosterSync,
     planRosterSync,
     type RosterExecutionResult,
@@ -34,6 +36,7 @@ import {
 import {
     extractTrainingProblemEntries,
     isShareAllowed,
+    parseBridgeBooleanFlag,
     planProblemTransfer,
     validateBridgeForm,
     type ProblemSummary,
@@ -53,6 +56,13 @@ interface RequestPayload {
 function extractPayload(handler: Handler, args?: RequestPayload): RequestPayload {
     const reqBody = (handler.request?.body as RequestPayload | undefined) ?? {};
     return { ...reqBody, ...(args ?? {}) };
+}
+
+async function applyRateLimit(handler: Handler, op: string, period: number, max: number) {
+    const limiter = (handler as Handler & { limitRate?: (name: string, p: number, m: number) => Promise<void> }).limitRate;
+    if (typeof limiter === 'function') {
+        await limiter.call(handler, op, period, max);
+    }
 }
 
 function createHydroRosterStore(): RosterStore {
@@ -118,12 +128,18 @@ class RosterSyncHandler extends Handler {
     }
 
     async get() {
+        if (this.request?.query?.template === '1') {
+            this.binary(buildRosterTemplateCsv(), 'sitoj-roster-template.csv');
+            return;
+        }
         this.response.template = 'sitoj_roster_sync.html';
         this.response.body = {
+            page_name: 'sitoj_roster_sync',
             domain: this.domain,
             csv: '',
             defaultPassword: '',
             canCreateSystemUser: this.user.hasPriv(PRIV.PRIV_EDIT_SYSTEM),
+            templateUrl: this.url('sitoj_roster_sync', { query: { template: 1 } }),
             plan: null as RosterSyncPlan | null,
             result: null as RosterExecutionResult | null,
             errorMessage: '',
@@ -131,6 +147,7 @@ class RosterSyncHandler extends Handler {
     }
 
     async post(args: RequestPayload) {
+        await applyRateLimit(this, 'sitoj_roster_sync', 60, 20);
         const domainId = this.domain?._id ?? args.domainId ?? 'system';
         const payload = extractPayload(this, args);
         const csv = typeof payload.csv === 'string' ? payload.csv : '';
@@ -163,10 +180,12 @@ class RosterSyncHandler extends Handler {
 
         this.response.template = 'sitoj_roster_sync.html';
         this.response.body = {
+            page_name: 'sitoj_roster_sync',
             domain: this.domain,
             csv: result ? '' : csv,
             defaultPassword: result ? '' : defaultPassword,
             canCreateSystemUser,
+            templateUrl: this.url('sitoj_roster_sync', { query: { template: 1 } }),
             plan: result ? null : plan,
             result,
             errorMessage,
@@ -219,17 +238,20 @@ class GradeExportHandler extends Handler {
         const picked = contestItems.find(c => c.id === this.request.query.tid);
         this.response.template = 'sitoj_grade_export.html';
         this.response.body = {
+            page_name: 'sitoj_grade_export',
             domain: this.domain,
             contests: contestItems,
             groups: groupNames,
             selectedGroup: '',
             selectedTids: picked ? [picked.id] : [],
             weights: {} as Record<string, string>,
+            mixedRuleWarning: null,
             errorMessage: '',
         };
     }
 
     async post(args: RequestPayload) {
+        await applyRateLimit(this, 'sitoj_grade_export', 60, 30);
         const domainId = this.domain?._id ?? args.domainId ?? 'system';
         const payload = extractPayload(this, args);
         const filterGroup = typeof payload.group === 'string' ? payload.group.trim() : '';
@@ -258,12 +280,14 @@ class GradeExportHandler extends Handler {
         if (selectedContests.length === 0) {
             this.response.template = 'sitoj_grade_export.html';
             this.response.body = {
+                page_name: 'sitoj_grade_export',
                 domain: this.domain,
                 contests: contestItems,
                 groups: groupNames,
                 selectedGroup: filterGroup,
                 selectedTids: rawTids,
                 weights,
+                mixedRuleWarning: null,
                 errorMessage: '请至少勾选一场作业或比赛后再导出。',
             };
             return;
@@ -376,8 +400,10 @@ class GradeExportHandler extends Handler {
                 }));
                 this.response.template = 'sitoj_grade_export.html';
                 this.response.body = {
+                    page_name: 'sitoj_grade_export',
                     domain: this.domain, contests: contestItems, groups: groupNames,
                     selectedGroup: filterGroup, selectedTids: rawTids, weights,
+                    mixedRuleWarning: detectMixedScoringRules(selectedContests.map((c: any) => ({ title: c.title, rule: c.rule }))),
                     preview: { columns: columns.map(({ entries, ...rest }) => rest), rows, total: result.totalUsers },
                 };
                 return;
@@ -388,12 +414,14 @@ class GradeExportHandler extends Handler {
         } catch (err) {
             this.response.template = 'sitoj_grade_export.html';
             this.response.body = {
+                page_name: 'sitoj_grade_export',
                 domain: this.domain,
                 contests: contestItems,
                 groups: groupNames,
                 selectedGroup: filterGroup,
                 selectedTids: rawTids,
                 weights,
+                mixedRuleWarning: null,
                 errorMessage: err instanceof Error ? err.message : '导出成绩单失败',
             };
         }
@@ -431,6 +459,7 @@ class TeamWizardHandler extends Handler {
     }
 
     async post(args: RequestPayload) {
+        await applyRateLimit(this, 'sitoj_team_wizard', 60, 10);
         const payload = extractPayload(this, args);
         const enableInviteCode = payload.enableInviteCode === '1'
             || payload.enableInviteCode === 'on'
@@ -512,6 +541,7 @@ class TeamWizardHandler extends Handler {
                     inviteShareText,
                     teamUrl: `/d/${plan.domainId}`,
                     rosterUrl: `/d/${plan.domainId}/domain/roster-sync`,
+                    settingsUrl: `/d/${plan.domainId}/domain/settings`,
                     problemUrl: `/d/${plan.domainId}/p`,
                     trainingCreateUrl: `/d/${plan.domainId}/training/create`,
                 },
@@ -645,7 +675,14 @@ class TrainingBridgeHandler extends Handler {
         }
 
         const chapterGroups = this.groupEntriesByChapter(problemEntries);
-        return { trainings, selected, problemEntries, chapterGroups, targetDomains };
+        const groupsByDomain: Record<string, string[]> = {};
+        await Promise.all(targetDomains.map(async (td) => {
+            const rawGroups = await UserModel.listGroup(td.id).catch(() => []);
+            groupsByDomain[td.id] = rawGroups
+                .map((g) => g.name)
+                .filter((name) => !Number.isSafeInteger(Number(name)));
+        }));
+        return { trainings, selected, problemEntries, chapterGroups, targetDomains, groupsByDomain };
     }
 
     private buildDefaultTimes() {
@@ -653,8 +690,10 @@ class TrainingBridgeHandler extends Handler {
         const begin = moment().tz(tz).add(1, 'hour').startOf('hour');
         const end = begin.clone().add(7, 'days').hour(23).minute(59);
         return {
+            beginAt: begin.format('YYYY-MM-DDTHH:mm'),
             beginAtDate: begin.format('YYYY-MM-DD'),
             beginAtTime: begin.format('HH:mm'),
+            endAt: end.format('YYYY-MM-DDTHH:mm'),
             endAtDate: end.format('YYYY-MM-DD'),
             endAtTime: end.format('HH:mm'),
         };
@@ -667,7 +706,7 @@ class TrainingBridgeHandler extends Handler {
             : '';
         const targetType = rawTargetType === 'homework' ? 'homework' : 'contest';
         const titleSuffix = targetType === 'homework' ? '作业' : '比赛';
-        const { trainings, selected, problemEntries, chapterGroups, targetDomains } = await this.loadBridgeContext(domainId, queryTid);
+        const { trainings, selected, problemEntries, chapterGroups, targetDomains, groupsByDomain } = await this.loadBridgeContext(domainId, queryTid);
         const chapterId = String(this.request.query.chapter || '');
         const chapter = chapterId && selected?.id === queryTid
             ? selected.raw.dag?.find(node => String(node._id) === chapterId) : null;
@@ -679,23 +718,36 @@ class TrainingBridgeHandler extends Handler {
 
         this.response.template = 'sitoj_training_bridge.html';
         this.response.body = {
+            page_name: 'sitoj_training_bridge',
             domain: this.domain,
             trainings: trainings.map(({ id, title, problemCount }) => ({ id, title, problemCount })),
             selectedTid: selected?.id || '',
             problemEntries,
             chapterGroups,
             targetDomains,
+            groupsByDomain,
             draft: {
                 targetDomainId: domainId,
                 targetType,
                 rule: 'acm',
                 title: selected ? `${chapter?.title?.split('\n')[0] || selected.title} - ${titleSuffix}` : '',
                 content: '',
+                beginAt: times.beginAt,
                 beginAtDate: times.beginAtDate,
                 beginAtTime: times.beginAtTime,
                 durationHours: '2',
+                endAt: times.endAt,
                 endAtDate: times.endAtDate,
                 endAtTime: times.endAtTime,
+                assign: '',
+                extensionDays: '0',
+                penaltyFraction: '0.8',
+                lockMinutes: '',
+                allowPrint: false,
+                allowViewCode: true,
+                allowTeam: false,
+                hideScope: 'imported_only',
+                autoHide: true,
                 hideProblems: true,
             },
             createdEvent: null,
@@ -704,6 +756,7 @@ class TrainingBridgeHandler extends Handler {
     }
 
     async post(args: RequestPayload) {
+        await applyRateLimit(this, 'sitoj_training_bridge', 60, 20);
         const domainId = this.domain?._id ?? args.domainId ?? 'system';
         const payload = extractPayload(this, args);
         const requestedTid = typeof payload.tid === 'string' ? payload.tid.trim() : '';
@@ -713,9 +766,16 @@ class TrainingBridgeHandler extends Handler {
         const selectedDocIdsParsed = rawSelected
             .map((x) => Number.parseInt(x, 10))
             .filter((x) => Number.isSafeInteger(x) && x > 0);
-        const hideProblems = payload.hideProblems === '1'
-            || payload.hideProblems === 'on'
-            || payload.hideProblems === true;
+        const isWebForm = payload.formMode === 'web';
+        const hideProblems = parseBridgeBooleanFlag(payload.hideProblems, isWebForm, true);
+        const hideScope = typeof payload.hideScope === 'string' ? payload.hideScope.trim() : '';
+        const effectiveScope = hideScope || (hideProblems ? 'all' : 'none');
+        const autoHide = effectiveScope === 'none'
+            ? false
+            : parseBridgeBooleanFlag(payload.autoHide, isWebForm, true);
+        const allowPrint = parseBridgeBooleanFlag(payload.allowPrint, isWebForm, false);
+        const allowViewCode = parseBridgeBooleanFlag(payload.allowViewCode, isWebForm, true);
+        const allowTeam = parseBridgeBooleanFlag(payload.allowTeam, isWebForm, false);
 
         const formView = {
             targetDomainId: typeof payload.targetDomainId === 'string' ? payload.targetDomainId.trim() : domainId,
@@ -723,13 +783,30 @@ class TrainingBridgeHandler extends Handler {
             rule: typeof payload.rule === 'string' ? payload.rule : 'acm',
             title: typeof payload.title === 'string' ? payload.title : '',
             content: typeof payload.content === 'string' ? payload.content : '',
+            beginAt: typeof payload.beginAt === 'string' ? payload.beginAt : '',
             beginAtDate: typeof payload.beginAtDate === 'string' ? payload.beginAtDate : '',
             beginAtTime: typeof payload.beginAtTime === 'string' ? payload.beginAtTime : '',
             durationHours: typeof payload.durationHours === 'string' || typeof payload.durationHours === 'number'
                 ? String(payload.durationHours)
                 : '2',
+            endAt: typeof payload.endAt === 'string' ? payload.endAt : '',
             endAtDate: typeof payload.endAtDate === 'string' ? payload.endAtDate : '',
             endAtTime: typeof payload.endAtTime === 'string' ? payload.endAtTime : '',
+            assign: typeof payload.assign === 'string' ? payload.assign : '',
+            extensionDays: typeof payload.extensionDays === 'string' || typeof payload.extensionDays === 'number'
+                ? String(payload.extensionDays)
+                : '0',
+            penaltyFraction: typeof payload.penaltyFraction === 'string' || typeof payload.penaltyFraction === 'number'
+                ? String(payload.penaltyFraction)
+                : '0.8',
+            lockMinutes: typeof payload.lockMinutes === 'string' || typeof payload.lockMinutes === 'number'
+                ? String(payload.lockMinutes)
+                : '',
+            allowPrint,
+            allowViewCode,
+            allowTeam,
+            hideScope: hideScope || (hideProblems ? 'all' : 'none'),
+            autoHide,
             hideProblems,
         };
 
@@ -737,12 +814,14 @@ class TrainingBridgeHandler extends Handler {
         const renderError = (errorMessage: string) => {
             this.response.template = 'sitoj_training_bridge.html';
             this.response.body = {
+                page_name: 'sitoj_training_bridge',
                 domain: this.domain,
                 trainings: ctxData.trainings.map(({ id, title, problemCount }) => ({ id, title, problemCount })),
                 selectedTid: ctxData.selected?.id || requestedTid,
                 problemEntries: ctxData.problemEntries,
                 chapterGroups: ctxData.chapterGroups,
                 targetDomains: ctxData.targetDomains,
+                groupsByDomain: ctxData.groupsByDomain,
                 draft: formView,
                 createdEvent: null,
                 errorMessage,
@@ -757,11 +836,22 @@ class TrainingBridgeHandler extends Handler {
             rule: formView.rule,
             title: formView.title,
             content: formView.content,
+            beginAt: formView.beginAt,
             beginAtDate: formView.beginAtDate,
             beginAtTime: formView.beginAtTime,
             durationHours: formView.durationHours,
+            endAt: formView.endAt,
             endAtDate: formView.endAtDate,
             endAtTime: formView.endAtTime,
+            assign: formView.assign,
+            extensionDays: formView.extensionDays,
+            penaltyFraction: formView.penaltyFraction,
+            lockMinutes: formView.lockMinutes,
+            allowPrint: formView.allowPrint,
+            allowViewCode: formView.allowViewCode,
+            allowTeam: formView.allowTeam,
+            hideScope: hideScope || undefined,
+            autoHide: isWebForm || payload.autoHide !== undefined ? autoHide : undefined,
             hideProblems,
         });
         if (validated.ok === false) {
@@ -836,6 +926,7 @@ class TrainingBridgeHandler extends Handler {
                 selectedProblems,
                 existingTargetProblems,
                 hideProblems: data.hideProblems,
+                hideImportedOnly: data.hideScope === 'imported_only',
             });
 
             // 预检查所有需要跨团队引用的源团队 share 策略，失败则提前中止，避免部分复制。
@@ -861,6 +952,7 @@ class TrainingBridgeHandler extends Handler {
 
             const canEditTargetProblem = Boolean(targetUser.hasPerm(PERM.PERM_EDIT_PROBLEM));
             const targetPids: number[] = [];
+            const autoUnhideCandidates: number[] = [];
             const mappings: Array<{
                 sourceDisplayPid: string;
                 title: string;
@@ -873,6 +965,7 @@ class TrainingBridgeHandler extends Handler {
                 if (act.action === 'reuse_same_domain') {
                     if (act.shouldHide && canEditTargetProblem) {
                         await ProblemModel.edit(data.targetDomainId, act.targetDocId, { hidden: true });
+                        autoUnhideCandidates.push(act.targetDocId);
                     }
                     targetPids.push(act.targetDocId);
                     mappings.push({
@@ -885,6 +978,7 @@ class TrainingBridgeHandler extends Handler {
                 } else if (act.action === 'reuse_existing_copy') {
                     if (act.shouldHide && canEditTargetProblem) {
                         await ProblemModel.edit(data.targetDomainId, act.targetDocId, { hidden: true });
+                        autoUnhideCandidates.push(act.targetDocId);
                     }
                     targetPids.push(act.targetDocId);
                     mappings.push({
@@ -895,21 +989,23 @@ class TrainingBridgeHandler extends Handler {
                         hidden: act.alreadyHidden || (act.shouldHide && canEditTargetProblem),
                     });
                 } else {
+                    const createHidden = act.hidden && (!data.autoHide || canEditTargetProblem);
                     const newDocId = await ProblemModel.copy(
                         act.originDomainId,
                         act.originDocId,
                         data.targetDomainId,
                         undefined,
-                        act.hidden,
+                        createHidden,
                     );
                     const newDoc = await ProblemModel.get(data.targetDomainId, newDocId);
                     targetPids.push(newDocId);
+                    if (createHidden && canEditTargetProblem) autoUnhideCandidates.push(newDocId);
                     mappings.push({
                         sourceDisplayPid: act.sourceDisplayPid,
                         title: act.title,
                         targetDisplayPid: newDoc?.pid || String(newDocId),
                         statusLabel: '新引入题目',
-                        hidden: Boolean(newDoc?.hidden ?? act.hidden),
+                        hidden: Boolean(newDoc?.hidden ?? createHidden),
                     });
                 }
             }
@@ -923,11 +1019,18 @@ class TrainingBridgeHandler extends Handler {
 
             let newTid: ObjectId;
             if (data.targetType === 'homework') {
-                const endAt = moment.tz(`${data.endAtDate} ${data.endAtTime}`, 'YYYY-MM-DD HH:mm', tz);
-                if (!endAt.isValid() || !endAt.isAfter(beginAt)) {
+                const dueAt = moment.tz(`${data.endAtDate} ${data.endAtTime}`, 'YYYY-MM-DD HH:mm', tz);
+                if (!dueAt.isValid() || !dueAt.isAfter(beginAt)) {
                     renderError('截止时间须晚于开始时间。');
                     return;
                 }
+                const finalEndAt = data.extensionDays > 0
+                    ? dueAt.clone().add(data.extensionDays, 'days')
+                    : dueAt;
+                const penaltyRules = data.extensionDays > 0 ? { 0: data.penaltyFraction } : {};
+                const autoUnhidePids = data.autoHide && canEditTargetProblem
+                    ? Array.from(new Set(autoUnhideCandidates))
+                    : [];
                 newTid = await ContestModel.add(
                     data.targetDomainId,
                     data.title,
@@ -935,17 +1038,19 @@ class TrainingBridgeHandler extends Handler {
                     this.user._id,
                     'homework',
                     beginAt.toDate(),
-                    endAt.toDate(),
+                    finalEndAt.toDate(),
                     targetPids,
                     false,
                     {
-                        penaltySince: endAt.toDate(),
-                        penaltyRules: {},
-                        assign: [],
+                        penaltySince: dueAt.toDate(),
+                        penaltyRules,
+                        assign: data.assign,
+                        ...(autoUnhidePids.length ? { sitojAutoUnhidePids: autoUnhidePids } : {}),
                     } as any,
                 );
             } else {
                 const endAt = beginAt.clone().add(Math.round(data.durationHours * 60), 'minutes');
+                const lockAt = data.lockMinutes ? endAt.clone().subtract(data.lockMinutes, 'minutes').toDate() : undefined;
                 newTid = await ContestModel.add(
                     data.targetDomainId,
                     data.title,
@@ -956,7 +1061,14 @@ class TrainingBridgeHandler extends Handler {
                     endAt.toDate(),
                     targetPids,
                     false,
-                    { assign: [] } as any,
+                    {
+                        assign: data.assign,
+                        allowPrint: data.allowPrint,
+                        allowViewCode: data.allowViewCode,
+                        allowTeam: data.allowTeam,
+                        autoHide: data.autoHide && canEditTargetProblem,
+                        ...(lockAt ? { lockAt } : {}),
+                    } as any,
                 );
             }
 
@@ -967,12 +1079,14 @@ class TrainingBridgeHandler extends Handler {
 
             this.response.template = 'sitoj_training_bridge.html';
             this.response.body = {
+                page_name: 'sitoj_training_bridge',
                 domain: this.domain,
                 trainings: ctxData.trainings.map(({ id, title, problemCount }) => ({ id, title, problemCount })),
                 selectedTid: ctxData.selected?.id || requestedTid,
                 problemEntries: ctxData.problemEntries,
                 chapterGroups: ctxData.chapterGroups,
                 targetDomains: ctxData.targetDomains,
+                groupsByDomain: ctxData.groupsByDomain,
                 draft: formView,
                 createdEvent: {
                     targetType: data.targetType,

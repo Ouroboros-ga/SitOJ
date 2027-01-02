@@ -1,9 +1,53 @@
-<section class="sj-card">
-  <div class="sj-line"><h2>从题库选择</h2>{% if createLink %}<a href="{{ createLink }}" target="_blank" rel="noopener">新建题目 ↗</a>{% endif %}</div>
-  <div class="sj-line sj-finder">
-    <input type="search" aria-label="搜索题目" placeholder="搜索题目名称或编号" data-search>
-    <button type="button" class="sj-btn" data-find>搜索</button>
+<section class="sj-card sj-picker-source">
+  <div class="sj-line">
+    <h2>选择题目</h2>
+    {% if createLink %}<a href="{{ createLink }}" target="_blank" rel="noopener">新建题目 ↗</a>{% endif %}
   </div>
+  {% if sources and sources.length %}
+  <div class="sj-picker-tabs" data-picker-modes role="tablist" aria-label="题目来源模式">
+    <button type="button" class="sj-picker-tab" role="tab" data-picker-mode="local" aria-selected="true">当前团队题库</button>
+    {% if sources.length > 1 %}
+      <button type="button" class="sj-picker-tab" role="tab" data-picker-mode="external" aria-selected="false">公共总题库与其他题库</button>
+    {% endif %}
+    <button type="button" class="sj-picker-tab" role="tab" data-picker-mode="training" aria-selected="false">从题单章节选用</button>
+  </div>
+  <div class="sj-picker-source-bar" data-picker-source-wrap hidden>
+    <label>来源题库
+      <select data-picker-source aria-label="选择来源题库">
+        {% for s in sources %}
+          <option value="{{ s.id }}" data-is-current="{{ '1' if s.isCurrent else '0' }}" data-is-public="{{ '1' if s.isPublic else '0' }}" data-can-problems="{{ '1' if s.canReadProblems else '0' }}" data-can-trainings="{{ '1' if s.canReadTrainings else '0' }}">{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+  <div class="sj-picker-training-bar" data-picker-training-wrap hidden>
+    <label>选择题单
+      <select data-picker-training aria-label="选择源题单"></select>
+    </label>
+  </div>
+  {% endif %}
+  <div class="sj-picker-filters" data-picker-filters>
+    <div class="sj-line sj-finder">
+      <input type="search" aria-label="搜索题目" placeholder="搜索题目名称或编号" data-search>
+      <button type="button" class="sj-btn" data-find>搜索</button>
+    </div>
+    {% if difficultyTiers and difficultyTiers.length %}
+    <div class="sj-picker-filter-row">
+      <select data-picker-topic aria-label="按知识点筛选">
+        <option value="">全部知识点</option>
+        {% for tag in topics or [] %}<option value="{{ tag }}">{{ tag }}</option>{% endfor %}
+      </select>
+      <select data-picker-level aria-label="按难度筛选">
+        <option value="">全部难度</option>
+        {% for tier in difficultyTiers %}
+          <option value="{{ tier.id }}">{{ tier.label }}（{{ tier.rangeLabel }}）</option>
+        {% endfor %}
+      </select>
+      <button type="button" class="sj-btn" data-picker-reset hidden>重置</button>
+    </div>
+    {% endif %}
+  </div>
+  <div class="sj-alert sj-alert--warn" data-picker-notice hidden></div>
   <div data-options aria-live="polite"></div>
   <div class="sj-line sj-pager" hidden>
     <button type="button" class="sj-btn" data-prev>上一页</button>
@@ -11,7 +55,13 @@
     <button type="button" class="sj-btn" data-next>下一页</button>
   </div>
 </section>
-<section class="sj-card">
-  <div class="sj-line"><h2>已选题目</h2><span class="sj-tag" data-count></span></div>
+<section class="sj-card sj-picker-selected">
+  <div class="sj-line">
+    <h2>已选题目</h2>
+    <div class="sj-line">
+      <span class="sj-tag" data-external-count hidden></span>
+      <span class="sj-tag" data-count></span>
+    </div>
+  </div>
   <div data-selected></div>
 </section>

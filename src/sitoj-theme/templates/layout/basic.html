@@ -15,7 +15,23 @@
     {% if UiContext.sit.faculty %}
       <div class="sj-shell sj-faculty">
         <aside class="sj sj-teaching-rail" aria-label="教学管理">
-          <h2>教学管理</h2>
+          <div class="sj-rail-team">
+            <div class="sj-rail-team__head">
+              <span class="sj-rail-team__label">当前管理团队</span>
+              {% if UiContext.sit.createTeamUrl and UiContext.sit.createTeamUrl != '#' %}
+                <a class="sj-rail-team__create" href="{{ UiContext.sit.createTeamUrl }}">新建</a>
+              {% endif %}
+            </div>
+            {% if UiContext.sit.facultyTeams and UiContext.sit.facultyTeams.length > 1 %}
+              <select class="sj-rail-team-select" data-sj-faculty-switch aria-label="快速切换课程团队">
+                {% for team in UiContext.sit.facultyTeams %}
+                  <option value="{{ team.href }}" {% if team.current %}selected{% endif %}>{{ team.name }}</option>
+                {% endfor %}
+              </select>
+            {% else %}
+              <strong class="sj-rail-team__name">{{ handler.domain.name }}</strong>
+            {% endif %}
+          </div>
           <nav>{% for item in UiContext.sit.faculty %}<a href="{{ item.href }}" {% if item.current %}aria-current="page"{% endif %}><i data-symbol="{{ item.icon }}"></i>{{ item.label }}</a>{% endfor %}</nav>
         </aside>
         <div class="sj-panel">
