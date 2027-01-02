@@ -492,3 +492,336 @@ test('D · 无脚本题单转换直接发布作业，再转比赛复用同一引
     assert.equal(await problems.count('course', {}), 1);
     assert.equal((await problems.get('course', 1)).hidden, true);
 });
+
+test('D · 编辑合并待公开题号，截止前保持隐藏，单题写入失败仅重试该题', async () => {
+    const { DomainModel: teams, ProblemModel: problems, ContestModel: contests } = api;
+    const domainId = 'deadline';
+    await teams.add(domainId, 2, '作业', '');
+    for (const title of ['移除', '重试', '按期公开']) await problems.add(domainId, '', title, '', 2, [], { hidden: true });
+    const tid = await contests.add(domainId, '练习', '', 2, 'homework', start, end, [1, 2], false,
+        { penaltySince: end, sitojAutoUnhidePids: [1, 2] });
+    const read = () => contests.get(domainId, tid);
+    const hidden = async pid => (await problems.get(domainId, pid)).hidden;
+    await contests.edit(domainId, tid, { pids: [2, 3] });
+    const edit = await request('/homework/' + tid + '/edit', { domainId, body: { sitojAutoUnhidePids: '3' } });
+    edit.response.redirect = '/d/deadline/homework/' + tid;
+    await event('handler/after/HomeworkEdit#post', edit);
+    assert.deepEqual((await read()).sitojAutoUnhidePids, [2, 3]);
+    async function open() {
+        const h = await request('/homework/' + tid, { domainId });
+        h.response.body = { tdoc: await read() };
+        await event('handler/after/HomeworkDetail#get', h);
+    }
+    await open();
+    assert.ok(await hidden(3));
+    const past = new Date(Date.now() - 1000);
+    await contests.edit(domainId, tid, { endAt: past, penaltySince: past });
+    const unblock = await require('./hydro.cjs').blockPublication(domainId, 2);
+    try {
+        await open();
+        assert.deepEqual((await read()).sitojAutoUnhidePids, [2]);
+        assert.ok(await hidden(2));
+        assert.equal(await hidden(3), false);
+    } finally { await unblock(); }
+    await open();
+    assert.deepEqual((await read()).sitojAutoUnhidePids, []);
+    assert.equal(await hidden(2), false);
+    assert.ok(await hidden(1));
+});
+
+test('E · 出题预检按 Hydro 文件名和配对规则处理真实 ZIP，拒绝重名、1001 项和膨胀超限', async t => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const Zip = require('adm-zip');
+    const dir = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'sitoj-cases-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    async function plan(entries, manual = []) {
+        const zip = new Zip();
+        for (const [name, value] of entries) zip.addFile(name, Buffer.from(value));
+        const filepath = path.join(dir, 'test.zip');
+        await fs.writeFile(filepath, zip.toBuffer());
+        const body = { sjAuthor: '1', id: '', manual: JSON.stringify(manual), deleted: '[]', fileBase: '[]' };
+        const h = await request('/problem/author-plan', { body });
+        h.request.files = { file: { filepath, size: (await fs.stat(filepath)).size } };
+        await h.post(h.args);
+        return h.response.body;
+    }
+    const pair = [['1.in', '1 2'], ['1.out', '3']];
+    assert.equal((await plan(pair)).count, 1);
+    assert.match((await plan(pair, ['1.in'])).error.message, /重名/);
+    assert.match((await plan([['a#1.in', '1']])).error.message, /文件名/);
+    assert.match((await plan(Array.from({ length: 1001 }, (_, n) => [n + '.in', '']))).error.message, /1000/);
+    assert.match((await plan([['1.in', Buffer.alloc(134217729)]])).error.message, /128 MB/);
+});
+
+let channel = 0;
+async function scoreboard(tid, domainId, uid, view = 'default', query = {}, json = false) {
+    const h = await request('/contest/:tid/scoreboard/:view', {
+        domainId, uid, json, params: { tid: String(tid), view }, query, ip: '127.0.1.' + ++channel,
+    });
+    await h.__prepare(h.args);
+    await event('handler/before/ContestScoreboard#get', h);
+    await h.get(h.args);
+    await event('handler/after/ContestScoreboard#get', h);
+    if (view === 'default') await event('handler/after', h);
+    return h;
+}
+
+test('E · 封榜后不同渠道不得显示新成绩，拒绝无权实时查看或下载，解榜后使用不含身份的别名', async () => {
+    const { DomainModel: teams, UserModel: users, ContestModel: contests, ObjectId } = api;
+    const domainId = 'frozen';
+    await teams.add(domainId, 2, '校赛', '');
+    const viewer = await users.create('audience@example.org', 'audience', 'local-only');
+    await teams.addRole(domainId, 'viewer', api.PERM.PERM_DEFAULT & ~api.PERM.PERM_VIEW_USER_PRIVATE_INFO);
+    await teams.setUserRole(domainId, viewer, 'viewer', true);
+    const uid = await users.create('player@example.org', 'S20270980', 'local-only', 781234);
+    await teams.setUserRole(domainId, uid, 'default', true);
+    await api.ProblemModel.add(domainId, '', '竞赛题', '', 2);
+    const tid = await contests.add(domainId, '校赛', '', 2, 'strictioi', start, new Date(Date.now() - 10000), [1], false,
+        { assign: [], lockAt: new Date(Date.now() - 600000) });
+    await contests.attend(domainId, tid, uid);
+    await contests.updateStatus(domainId, tid, uid, ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 120), 1,
+        { score: 97, status: 2, subtasks: { 1: { score: 97, status: 2 } } });
+    const open = (view, query, json) => scoreboard(tid, domainId, viewer, view, query, json);
+    for (const [query, json] of [[{}, false], [{ classic: '1' }, false], [{ pjax: '1' }, false], [{}, true]]) {
+        const h = await open('default', query, json);
+        assert.deepEqual(h.response.body.rows, [[]]);
+        assert.doesNotMatch(JSON.stringify(h.response.body), /S20270980|781234|"score":97/);
+    }
+    for (const view of ['html', 'csv', 'ghost']) await assert.rejects(open(view), api.ContestScoreboardHiddenError);
+    await assert.rejects(open('default', { realtime: '1' }), api.ContestScoreboardHiddenError);
+    await contests.edit(domainId, tid, { unlocked: true });
+    for (const view of ['default', 'html', 'csv']) {
+        const h = await open(view);
+        const result = view === 'default' ? render(h, 'partials/sj_scoreboard.html') : String(h.response.body);
+        assert.match(result, /成员 [0-9A-F]{10}/);
+        assert.match(result, /97/);
+        assert.doesNotMatch(result, /S20270980|781234|\/user\/\d+/);
+    }
+});
+
+test('E · 六种赛制用同一份封榜后提交日志重算实时榜、CSV 与 HTML，不采信过期总分', async () => {
+    const { DomainModel: teams, UserModel: users, ContestModel: contests, ObjectId } = api;
+    const id = 'replay';
+    await teams.add(id, 2, '重算', '');
+    const uid = await users.create('replay@example.org', 'replay', 'local-only');
+    await teams.setUserRole(id, uid, 'default', true);
+    await api.ProblemModel.add(id, '', '计分题', '', 2);
+    const at = seconds => new Date(Math.floor(Date.now() / 1000) * 1000 - seconds * 1000);
+    const rid = ObjectId.createFromTime(+at(120) / 1000);
+    for (const rule of ['acm', 'oi', 'ioi', 'strictioi', 'ledo', 'homework']) {
+        const tid = await contests.add(id, rule, '', 2, rule, at(300), at(10), [1], false, {
+            assign: [], lockAt: at(180), penaltySince: at(10), penaltyRules: {},
+        });
+        await contests.attend(id, tid, uid);
+        await contests.updateStatus(id, tid, uid, rid, 1, { score: 100, status: 1, subtasks: { 1: { score: 100, status: 1 } } });
+        await contests.setStatus(id, tid, uid, { score: 13, accept: 13, penaltyScore: 13 });
+        const open = view => scoreboard(tid, id, 2, view, { realtime: '1' });
+        const board = render(await open('default'), 'partials/sj_scoreboard.html');
+        const csv = (await open('csv')).response.body;
+        const html = (await open('html')).response.body;
+        assert.match(board, rule === 'acm' ? /✓\s*0:03/ : /100/, rule);
+        assert.match(csv, rule === 'acm' ? /"1","180","1","180","0","0"/ : /"100"/, rule + ' ' + csv);
+        assert.match(html, rule === 'acm' ? />\s*180\s*</ : />\s*100\s*</, rule);
+        assert.doesNotMatch(csv, /"13"/);
+        if (rule === 'acm') assert.match(csv, /通过题数","总用时（含罚时，秒）/);
+        if (rule === 'homework') assert.match(csv, /折后总分","原始总分/);
+    }
+});
+
+test('E · 作业导出区分实得零分、未提交、未分配，比赛补题保留独立正式成绩列', async () => {
+    const { DomainModel: teams, UserModel: users, ContestModel: contests, ProblemModel: problems, ObjectId } = api;
+    const id = 'reports';
+    await teams.add(id, 2, '导出', '');
+    await problems.add(id, '', '练习题', '', 2);
+    const past = new Date(Date.now() - 60000);
+    const hw = await contests.add(id, '练习', '', 2, 'homework', start, past, [1], false,
+        { assign: ['班级'], penaltySince: past, penaltyRules: {} });
+    const ids = [];
+    for (const name of ['zero', 'missing', 'outside']) {
+        const uid = await users.create(name + '@example.org', name, 'local-only');
+        await teams.setUserRole(id, uid, 'default', true);
+        await contests.attend(id, hw, uid);
+        ids.push(uid);
+    }
+    await users.updateGroup(id, '班级', ids.slice(0, 2));
+    const rid = ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 120);
+    await contests.updateStatus(id, hw, ids[0], rid, 1, { status: 2, score: 0 });
+    const csv = (await scoreboard(hw, id, 2, 'csv', { realtime: '1' })).response.body;
+    assert.match(csv, /"zero".*"0","0"/);
+    assert.match(csv, /"missing".*"未提交"/);
+    assert.match(csv, /"outside".*"未分配"/);
+    const oi = await contests.add(id, '补题', '', 2, 'oi', start, past, [1]);
+    await contests.attend(id, oi, ids[0]);
+    await contests.updateStatus(id, oi, ids[0], rid, 1, { status: 2, score: 42 });
+    await problems.updateStatus(id, 1, ids[0], new ObjectId(), 1, 100);
+    const report = (await scoreboard(oi, id, 2, 'csv')).response.body;
+    assert.match(report, /正式成绩.*赛后补题/);
+    assert.match(report, /"42","100"/);
+});
+
+test('E · 同场可回复答疑，跨赛回复或非字符串操作在写入前被拒绝', async () => {
+    const { ContestModel: contests } = api;
+    const add = title => contests.add('alpha', title, '', 2, 'acm', start, end, [1]);
+    const first = await add('甲');
+    const second = await add('乙');
+    const did = await contests.addClarification('alpha', first, 2, '样例有误？', '127.0.0.1');
+    async function reply(tid, operation) {
+        const h = await request('/contest/:tid/clarification', {
+            params: { tid: String(tid) }, body: { did: String(did), operation, content: '已核对' },
+        });
+        await h.__prepare(h.args);
+        await event('handler/before-operation/ContestClarification', h);
+    }
+    await assert.rejects(reply(second, 'clarification'), api.ValidationError);
+    await assert.rejects(reply(first, ['clarification']), api.ValidationError);
+    await reply(first, 'clarification');
+});
+
+const basicConfig = 'time: 1000ms\nmemory: 256m\nchecker_type: default\n';
+function fileVersion(name, etag = name) {
+    return { name, size: name === 'config.yaml' ? Buffer.byteLength(basicConfig) : 4, etag, lastModified: new Date() };
+}
+
+async function editor(t, pid, afterEdit) {
+    const params = { pid: String(pid) };
+    const route = '/p/:pid/edit';
+    const h = await request(route, { params });
+    h.request.path = '/d/alpha/p/' + pid + '/edit';
+    await h._prepare(h.args);
+    await h.prepare(h.args);
+    await h.get(h.args);
+    await event('handler/after', h);
+    const page = await browserPage(t, h);
+    await page.route('**/author-plan', async route => {
+        const req = route.request();
+        const form = await new Response(req.postDataBuffer(), { headers: req.headers() }).formData();
+        const plan = await visit('/problem/author-plan', { body: Object.fromEntries(form) });
+        await route.fulfill({ json: plan.response.body });
+    });
+    await page.route('**/edit', async input => {
+        const body = Object.fromEntries(new URLSearchParams(input.request().postData()));
+        const post = await request(route, { params, body });
+        await post._prepare(post.args);
+        await post.prepare(post.args);
+        await post.post(post.args);
+        await afterEdit?.();
+        await input.fulfill({ json: { url: post.response.redirect } });
+    });
+    return page;
+}
+
+test('E · 可视化六种判题方式可选，另一窗口改动配置后普通保存保留草稿', async t => {
+    const pid = await api.ProblemModel.add('alpha', 'P310', '练习', '旧题面', 2);
+    const data = [fileVersion('config.yaml'), fileVersion('1.in'), fileVersion('1.out')];
+    await api.ProblemModel.edit('alpha', pid, { data, config: basicConfig });
+    const page = await editor(t, pid);
+    const modes = await page.locator('select[name=comparison] option').evaluateAll(nodes => nodes.map(n => n.value));
+    assert.deepEqual(modes, ['default', 'strict', 'fcmp', 'rcmp4', 'rcmp6', 'rcmp9']);
+    await page.fill('[name=statement]', '本地新题面');
+    await api.ProblemModel.edit('alpha', pid, { config: 'time: 3000ms\nmemory: 256m\nchecker_type: strict\n',
+        data: [fileVersion('config.yaml', 'changed'), ...data.slice(1)] });
+    await page.click('[data-save-task]');
+    await page.locator('.sj-feedback').first().waitFor();
+    assert.match(await page.innerText('.sj-feedback'), /其他窗口已修改(评测配置|测试文件：config.yaml)/);
+    assert.equal(await page.inputValue('[name=statement]'), '本地新题面');
+    assert.ok(await page.isEnabled('[data-save-task]'));
+    assert.equal((await api.ProblemModel.getStatements(await api.ProblemModel.get('alpha', pid)))[0].content, '旧题面');
+});
+
+test('E · 删除单边测试文件不能保存，另一窗口同尺寸替换后也不能用旧版本删除整对', async t => {
+    const pid = await api.ProblemModel.add('alpha', 'P311', '删除', '原题面', 2);
+    const data = [fileVersion('config.yaml'), fileVersion('1.in'), fileVersion('1.out')];
+    await api.ProblemModel.edit('alpha', pid, { data, config: basicConfig });
+    const page = await editor(t, pid);
+    page.on('dialog', dialog => dialog.accept());
+    await page.fill('[name=statement]', '改题面');
+    async function remove(name) {
+        const row = page.locator('details').filter({ hasText: name });
+        await row.locator('summary').click();
+        await row.getByText('移除文件').click();
+    }
+    await remove('1.out');
+    await page.click('[data-save-task]');
+    await page.getByText(/未配对/).waitFor();
+    await remove('1.in');
+    await api.ProblemModel.edit('alpha', pid, { data: [...data.slice(0, 2), fileVersion('1.out', 'replacement')] });
+    await page.click('[data-save-task]');
+    await page.getByText(/其他窗口已修改测试文件：1.out/).waitFor();
+    assert.equal(await page.inputValue('[name=statement]'), '改题面');
+    const current = await api.ProblemModel.get('alpha', pid);
+    assert.equal(current.data.find(f => f.name === '1.out').etag, 'replacement');
+    assert.equal((await api.ProblemModel.getStatements(current))[0].content, '原题面');
+});
+
+test('E · config.ini 可单独保存题面且测试数据保持原样', async t => {
+    const pid = await api.ProblemModel.add('alpha', 'P312', '旧题', '旧版', 2);
+    const data = [fileVersion('config.ini'), fileVersion('1.in'), fileVersion('1.out')];
+    await api.ProblemModel.edit('alpha', pid, { data, config: basicConfig });
+    const page = await editor(t, pid);
+    await page.fill('[name=statement]', '更新后的描述');
+    await page.click('[data-save-task]');
+    await page.locator('[data-result]').getByText(/已保存题面/).waitFor();
+    const current = await api.ProblemModel.get('alpha', pid);
+    assert.deepEqual(current.data, data);
+    assert.match((await api.ProblemModel.getStatements(current))[0].content, /更新后的描述/);
+});
+
+test('E · 参考程序编译失败后可继续修改，普通保存遇到另一窗口移除输出文件时提示未配对', async t => {
+    const pid = await api.ProblemModel.add('alpha', 'P313', '验证', '原题面', 2);
+    const data = [fileVersion('config.yaml'), fileVersion('1.in'), fileVersion('1.out')];
+    await api.ProblemModel.edit('alpha', pid, { data, config: basicConfig });
+    let concurrentRemoval = false;
+    const page = await editor(t, pid, async () => {
+        if (concurrentRemoval) await api.ProblemModel.edit('alpha', pid, { data: data.slice(0, 2) });
+    });
+    await page.route('**/submit', async route => {
+        const form = new URLSearchParams(route.request().postData());
+        const rid = await api.RecordModel.add('alpha', pid, 2, form.get('lang'), form.get('code'), false);
+        await api.RecordModel.update('alpha', rid, { status: 7, compilerTexts: ['main.c:1:1: error: syntax'] });
+        await route.fulfill({ json: { url: '/d/alpha/record/' + rid, rid: String(rid) } });
+    });
+    await page.route('**/record/*', async route => {
+        const rid = new api.ObjectId(route.request().url().split('/').pop());
+        await route.fulfill({ json: { rdoc: await api.RecordModel.get('alpha', rid) } });
+    });
+    await page.selectOption('[name=lang]', 'c');
+    await page.fill('[name=reference]', 'broken');
+    await page.click('[data-verify-task]');
+    const alert = page.locator('.sj-feedback');
+    await alert.waitFor();
+    assert.match(await alert.innerText(), /编译错误|语法|syntax/);
+    assert.ok(await page.isEnabled('[data-verify-task]'));
+    assert.equal(await page.inputValue('[name=reference]'), 'broken');
+    await page.fill('[name=reference]', 'int main(){}');
+    concurrentRemoval = true;
+    await page.fill('[name=statement]', '下一版');
+    await page.click('[data-save-task]');
+    await alert.waitFor();
+    assert.match(await alert.innerText(), /未配对/);
+    assert.equal(await page.inputValue('[name=statement]'), '下一版');
+});
+
+test('E · 题解、讨论和个人偏好保留原生提交字段，classic=1 可切回原表单', async t => {
+    const pid = await api.ProblemModel.add('alpha', '', '分享解法', '题面', 2);
+    const browser = await require('playwright').chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' });
+    t.after(() => browser.close());
+    const tab = await browser.newPage({ javaScriptEnabled: false });
+    for (const [template, data, fields] of [
+        ['problem_solution.html', { pdoc: await api.ProblemModel.get('alpha', pid), udict: {}, psdocs: [], pscount: 0 }, ['content', 'operation']],
+        ['discussion_create.html', { vnode: { title: '习题讨论' } }, ['title', 'content']],
+        ['home_settings.html', { category: 'preference', page_name: 'home_preference',
+            current: await api.UserModel.getById('alpha', 2), settings: api.SettingModel.PREFERENCE_SETTINGS }, ['viewLang']],
+    ]) {
+        for (const query of [{}, { classic: '1' }]) {
+            const h = await page(template, { query }, { ...data });
+            assert.equal(h.response.template, query.classic ? template : 'sitoj_' + template);
+            await tab.setContent(render(h));
+            const form = tab.locator('form[method=post]').filter({ has: tab.locator('[name="' + fields[0] + '"]') });
+            assert.equal(await form.count(), 1, template);
+            for (const name of fields) assert.equal(await form.locator('[name="' + name + '"]:enabled').count(), 1, name);
+            if (template === 'problem_solution.html') assert.equal(await form.locator('[name=operation]').inputValue(), 'submit');
+            assert.ok(await form.locator('[type=submit]:enabled').count(), template);
+        }
+    }
+});

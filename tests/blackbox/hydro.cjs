@@ -36,6 +36,7 @@ before(async () => {
     await users.create('teacher@example.org', 'teacher', 'local-only', 2);
     for (const id of ['system', 'alpha', 'beta']) await domains.add(id, 2, id, '');
     await domains.addRole('alpha', 'guest', 0n);
+    app.plugin(require('hydrooj/src/lib/i18n').I18nService);
     app.plugin(hydro.SettingService);
     app.plugin(hydro.SettingModel.SettingModelService);
     await new Promise(resolve => app.inject(['setting', 'model:setting'], () => { resolve(); }));
@@ -45,6 +46,13 @@ before(async () => {
         Route(name, path, Handler) { routes.set(path, { name, Handler }); },
     };
     for (const name of ['record', 'problem', 'training']) await require('hydrooj/src/handler/' + name).apply(ctx);
+    await require('hydrooj/src/handler/contest').apply({
+        ...ctx, worker: { addHandler() {} }, plugin: plugin => app.plugin(plugin),
+        inject: (deps, apply) => new Promise(resolve => app.inject(deps, services => {
+            apply({ Route: ctx.Route, scoreboard: services.scoreboard });
+            resolve();
+        })),
+    });
     await require('../../src/sitoj-theme/index.ts').apply(ctx);
     await require('../../src/sitoj-tools/index.ts').apply(ctx);
 });
@@ -59,6 +67,10 @@ async function request(path, { domainId = 'alpha', uid = 2, body, query = {}, pa
     } }, app.extend({ domain }));
     return Object.assign(h, {
         user, domain, translate: key => key,
+        renderHTML(template, data) {
+            try { return require('./render.cjs').render(h, template, data); }
+            catch (e) { console.error(e.message); throw e; }
+        },
         checkPerm(...bits) { if (!user.hasPerm(...bits)) throw new hydro.PermissionError(...bits); },
         checkPriv(...bits) { if (!user.hasPriv(...bits)) throw new hydro.PrivilegeError(...bits); },
         async limitRate(op, seconds, max, key) {
@@ -83,4 +95,10 @@ async function visit(path, options) {
     await h[h.request.method](h.args);
     return h;
 }
-module.exports = { api, request, visit, event: (...args) => app.serial(...args) };
+// A real write rejection in the disposable database, without replacing any Hydro methods.
+async function blockPublication(domainId, docId) {
+    const validate = validator => client.db('acceptance').command({ collMod: 'document', validator });
+    await validate({ $nor: [{ domainId, docId, hidden: false }] });
+    return () => validate({});
+}
+module.exports = { api, blockPublication, request, visit, event: (...args) => app.serial(...args) };
