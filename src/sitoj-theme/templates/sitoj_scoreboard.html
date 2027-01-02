@@ -1,52 +1,5 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {{ set(UiContext, 'tdoc', tdoc) }}{{ set(UiContext, 'tsdoc', tsdoc) }}
-<section class="sj sj-card sj-board" data-board>
-  <header class="sj-line">
-    <h2>{{ '作业成绩单' if event.hw else '比赛榜' }}</h2>
-    <div class="sj-line sj-board-actions">
-      {% for item in board.exports %}<a class="sj-btn" data-no-instant href="{{ item.href }}">导出 {{ item.label }}</a>{% endfor %}
-      <button class="sj-btn" type="button" data-board-print>打印</button>
-      {% if board.unlock %}<form method="post"><button class="sj-btn primary" name="operation" value="unlock">解榜</button></form>{% endif %}
-    </div>
-  </header>
-  {% if board.locked %}<p class="sj-visibility">已封榜 · {{ '解榜后可查看成绩。' if board.withheld else '封榜后的提交结果将在解榜后公布。' }}</p>
-  {% elif event.locked %}<p class="sj-visibility">管理视图 · 正在查看实时成绩</p>{% endif %}
-  {% if not board.withheld %}
-    <div class="sj-line sj-board-filter">
-      <input type="search" data-find aria-label="筛选参赛者" placeholder="{{ '姓名、学号、账号或分组' if board.privateInfo else '账号或分组' }}">
-      <select aria-label="筛选分组" data-group>
-        <option value="">全部成员</option><option value="star">已关注</option><option value="rank">参与排名</option>
-        {% for g in groups %}<option value="{{ loop.index0 }}">{{ g.name }}</option>{% endfor %}
-      </select>
-      <span class="sj-summary" data-count role="status">共 {{ board.rows.length }} 条</span>
-    </div>
-    <div class="sj-board-scroll" tabindex="0" aria-label="成绩表">
-      <table>
-        <thead><tr>{% for cell in board.headers %}
-          <th scope="col">{% if cell.pid %}
-            <a href="{{ url('problem_detail',pid=cell.pid,query={tid:tdoc.docId}) }}" title="{{ pdict[cell.pid].title }}">{{ cell.title }}</a>
-            <small>{{ pdict[cell.pid].nAccept or 0 }} / {{ pdict[cell.pid].nSubmit or 0 }}</small>
-          {% elif cell.type == 'solved' %}通过题数<small>总罚时</small>{% else %}{{ cell.title }}{% endif %}</th>
-        {% endfor %}</tr></thead>
-        <tbody>{% for row in board.rows %}
-          <tr data-search="{{ row.search }}" data-groups="{{ row.groupIds|join(' ') }}" data-ranked="{{ 1 if row.ranked else 0 }}" {% if row.mine %}class="sj-mine"{% endif %}>
-          {% for cell in row.cells %}
-            <td data-kind="{{ cell.kind }}">{% if cell.kind == 'user' %}
-              <button type="button" class="star user--{{ row.uid }}" data-uid="{{ row.uid }}" aria-label="关注 {{ row.name }}"><span class="starred--hide">☆</span><span class="starred--show">★</span></button>
-              <a href="{{ url('user_detail',uid=row.uid) }}">{{ row.name }}</a>
-              {% if row.members %}<small>{{ row.members }}</small>{% endif %}
-            {% elif cell.kind == 'rank' %}{{ cell.value if row.ranked else '—' }}
-            {% elif cell.records.length %}{% for part in cell.records %}{% if loop.index0 %} / {% endif %}
-              {% if part.rid %}<a href="{{ url('record_detail',rid=part.rid) }}">{% endif %}<span class="{{ 'sj-ok' if part.accepted else '' }}">{{ part.value or '—' }}</span>{% if part.rid %}</a>{% endif %}
-              {% if cell.first %}<small class="sj-ok">首次通过</small>{% endif %}
-            {% endfor %}{% else %}{{ cell.value }}{% endif %}</td>
-          {% endfor %}
-          </tr>
-        {% endfor %}</tbody>
-      </table>
-      <p class="sj-empty" data-no-matches {% if board.rows.length %}hidden{% endif %}>暂无符合条件的成绩</p>
-    </div>
-  {% endif %}
-</section>
+<div class="sj-board-host">{% include "partials/sj_scoreboard.html" %}</div>
 {% endblock %}

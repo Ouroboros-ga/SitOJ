@@ -23,8 +23,7 @@
 .sj-board td[data-kind=problem] {font-size:13px}
 .sj-board .sj-ok {font-weight:700}
 .sj-board small {display:block;font-size:12px;color:var(--sitoj-ink-muted)}
-.sj-board .star {color:var(--sitoj-primary);font-size:18px;padding:2px;background:none;border:0;cursor:pointer}
-.sj-board .star:not(.activated) .starred--show,.sj-board .star.activated .starred--hide {display:none}
+.sj-board .sj-star {color:var(--sitoj-primary);font-size:18px;padding:2px;background:none;border:0;cursor:pointer}
 
 /* The inherited blocks keep Hydro's action selectors, Markdown widgets,
    booleanKeys, session controls and field-level permission logic intact. */
@@ -69,7 +68,7 @@
   .sj-round .sj-item .sj-grow {flex-basis:65%}
 }
 @media print {
-  html:has(.sj-board) :is(#menu,.sj-board-actions,.sj-board-filter,.sj-tabs,.sj-foot,.footer,.sj-board .star) {display:none!important}
+  html:has(.sj-board) :is(#menu,.sj-board-actions,.sj-board-filter,.sj-tabs,.sj-foot,.footer,.sj-board .sj-star) {display:none!important}
   .sj-board,.sj-board-scroll {max-height:none;overflow:visible;width:100%;padding:0}
   .sj-board tr {break-inside:avoid}
   .sj-board tr :is(td,th) {position:static!important;min-width:0!important;font-size:9pt!important;padding:4px}

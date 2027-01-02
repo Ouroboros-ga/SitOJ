@@ -29,7 +29,7 @@ export function scoreText(value: unknown) {
 }
 
 type Participant = { uname?: string; displayName?: string; studentId?: string; teamMembers?: number[] };
-type Access = { uid: number; team?: number; all: boolean; privateInfo: boolean; locked: boolean };
+export type Access = { uid: number; team?: number; all: boolean; privateInfo: boolean; locked: boolean };
 export function boardRows(rows: ScoreboardRow[], users: Record<number, Participant>,
     groups: { name: string; uids: number[] }[], access: Access) {
     const membership = new Map<number, number[]>();
@@ -46,6 +46,7 @@ export function boardRows(rows: ScoreboardRow[], users: Record<number, Participa
         const ids = [uid, ...(info.teamMembers || [])];
         const groupIds = Array.from(new Set(ids.flatMap(id => membership.get(id) || [])));
         const identity = (id: number) => {
+            if (!access.privateInfo && id !== access.uid) return publicAlias(id);
             const u = users[id] || {};
             return Array.from(new Set([u.uname, ...(access.privateInfo ? [u.displayName, u.studentId] : [])].filter(Boolean))).join(' · ');
         };
@@ -55,11 +56,11 @@ export function boardRows(rows: ScoreboardRow[], users: Record<number, Participa
         });
         return {
             uid, mine, groupIds, ranked: String(row[0]?.value) !== '0',
-            name: info.teamMembers ? info.displayName || info.uname : identity(uid),
+            name: info.teamMembers && access.privateInfo ? info.displayName || info.uname : identity(uid),
             members: (info.teamMembers || []).map(identity).join('、'),
             search: [...ids.map(identity), ...groupIds.map(i => groups[i].name)].join(' '),
             cells: row.map((c, i) => ({
-                kind: rows[0][i]?.type, value: scoreText(c.value),
+                kind: rows[0][i]?.type, value: c.type === 'user' ? identity(uid) : scoreText(c.value),
                 records: c.type === 'records' && Array.isArray(c.raw) ? c.raw.map(record) : c.type === 'record' ? [record(c)] : [],
                 first: !access.locked && c.type === 'record' && c.score === 100 && !!c.style,
             })),
@@ -86,4 +87,100 @@ export function containsLateRecord(rows: ScoreboardRow[], lockAt: Date) {
 // Only these Hydro 5.1.5 rules actually build a frozen display projection.
 export function hasFrozenProjection(rule: string) {
     return ['acm', 'oi', 'ioi'].includes(rule);
+}
+
+export function validJuryReply(operation: unknown, authorizedId: unknown, doc?: { owner?: number; parentId?: unknown }) {
+    return typeof operation === 'string' && operation === 'clarification' && !!authorizedId
+        && (!doc || (!!doc.owner && String(doc.parentId) === String(authorizedId)));
+}
+
+export function weightedScore(rule: string, weight: number, aggregate: { score?: number; penaltyScore?: number },
+    visible: { score?: number } | undefined) {
+    if (visible?.score == null) return undefined;
+    const score = rule === 'ledo' ? aggregate.penaltyScore : aggregate.score;
+    return ((score ?? visible.score) * (weight || 100)) / 100;
+}
+
+export function publicAlias(uid: number) { return '成员 ' + uid; }
+
+export function boardPolicy(view: unknown, realtime: boolean, hidden: boolean, privateInfo: boolean, frozen: boolean) {
+    if (typeof view !== 'string' || !view || (realtime && !hidden)) throw new Error('榜单暂不可用');
+    const locked = frozen && !realtime;
+    const restricted = !privateInfo || frozen;
+    if (restricted && !['default', 'csv', 'html'].includes(view)) throw new Error('该格式暂不可导出');
+    // Native exporters discard record IDs before after-hooks can validate them.
+    // Route restricted downloads through the normal scoreboard projection.
+    return { locked, privateInfo, view, projectDownload: restricted && view !== 'default' };
+}
+
+export function boardVersion(t: { rule: string; docId: unknown; lockAt?: Date; unlocked?: boolean }) {
+    return [String(t.docId), t.rule, t.lockAt?.getTime(), !!t.unlocked].join('/');
+}
+
+// Detach all response channels before validating. An exception in any later
+// step must not allow the framework's error handler to render stale fragments.
+export function detachBoard(response: any) {
+    const { body, template, pjax, type, disposition } = response;
+    Object.assign(response, { body: {}, template: null, pjax: null, type: '', disposition: null, redirect: null });
+    return { body, template, pjax, type, disposition };
+}
+
+// A missing display can still leave a cached total or rank on the status.
+export function currentProjection(stored: any, expected: any) {
+    for (const key of ['accept', 'time', 'score']) {
+        if (key in expected && (stored[key] ?? 0) !== expected[key]) return false;
+    }
+    const display = stored.display || {};
+    const fields = ['rid', 'score', 'status', 'npending', 'time', 'real', 'penalty', 'naccept'];
+    return Object.keys(display).length === Object.keys(expected.display).length
+        && Object.entries(expected.display).every(([pid, cell]) => display[pid]
+            && fields.every(key => String(display[pid][key]) === String(cell[key])));
+}
+
+export function projectBoard(d: any, access: Pick<Access, 'uid' | 'locked' | 'privateInfo'>, assigned?: Set<number>, fresh = true) {
+    const { rows, udict, tdoc } = d;
+    if (!Array.isArray(rows) || !Array.isArray(rows[0]) || !udict || !d.pdict) throw new Error('榜单数据不完整');
+    if (access.locked && (!fresh || !hasFrozenProjection(tdoc.rule) || !Number.isFinite(tdoc.lockAt?.getTime())
+        || containsLateRecord(rows, tdoc.lockAt))) {
+        return { ...d, rows: [[]], udict: {}, pdict: {}, groups: [], availableViews: {}, withheld: true };
+    }
+    const people: Record<string, any> = {};
+    for (const [key, u] of Object.entries(udict) as [string, any][]) {
+        const id = Number(key);
+        const alias = publicAlias(id);
+        people[key] = access.privateInfo ? u : {
+            _id: id, uname: id === access.uid ? u.uname : alias, displayName: id === access.uid ? u.uname : alias,
+            teamMembers: u.teamMembers,
+        };
+    }
+    const projected = rows.map((row: ScoreboardRow, i: number) => {
+        if (!i) return row;
+        const uid = row.find(c => c.type === 'user')?.raw;
+        const submitted = row.some(c => c.type === 'record' && c.raw);
+        const missing = !submitted && assigned && !assigned.has(uid) ? '未分配' : '未提交';
+        return row.map((c, j) => {
+            if (c.type === 'user') return { type: 'user', raw: uid, value: people[uid]?.uname || publicAlias(uid) };
+            if (tdoc.rule === 'homework' && ((!submitted && rows[0][j]?.type === 'total_score')
+                || (c.type === 'record' && !c.raw))) return { type: c.type, value: missing };
+            if (access.locked && (c.type === 'record' || c.type === 'records')) {
+                return { type: 'record', value: scoreText(c.value), score: c.score };
+            }
+            return c;
+        });
+    });
+    return { ...d, rows: projected, udict: people, withheld: false };
+}
+
+export function exportCells(rows: ScoreboardRow[]) {
+    return rows.map(row => row.map(c => ({
+        type: 'string',
+        value: c.type === 'records' ? c.raw.map(r => scoreText(r.value)).join(' / ') : scoreText(c.value),
+    })));
+}
+
+export function boardCsv(rows: ReturnType<typeof exportCells>) {
+    return '\ufeff' + rows.map(row => row.map(({ value }) => {
+        const text = /^[=+@-]/.test(value) ? "'" + value : value;
+        return '"' + text.replace(/"/g, '""') + '"';
+    }).join(',')).join('\r\n');
 }

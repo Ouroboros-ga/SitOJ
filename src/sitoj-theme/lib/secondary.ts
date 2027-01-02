@@ -1,40 +1,114 @@
-import { ContestModel, type Context, type Handler, ObjectId, PERM, ValidationError } from 'hydrooj';
-import { boardRows, clarificationAccess, containsLateRecord, hasFrozenProjection, scoreText, secondaryTemplate } from './secondary-core';
+import { ContestModel, ContestScoreboardHiddenError, type Context, type Handler, ObjectId, PERM, Types, UserModel, ValidationError } from 'hydrooj';
+import {
+    boardCsv, boardPolicy, boardRows, boardVersion, clarificationAccess, containsLateRecord, currentProjection, detachBoard,
+    exportCells, hasFrozenProjection, projectBoard, scoreText, secondaryTemplate, validJuryReply, weightedScore,
+} from './secondary-core';
 import { verdict } from './verdict';
 
 export function guardEventForms(ctx: Context) {
+    installBoardProtection(ctx);
     // Hydro handles CSRF and permission checks. Also bind a reply to the
     // current contest, even when a request is sent without our form marker.
     ctx.on('handler/before-operation/ContestClarification', async (h: Handler) => {
-        if (h.args.operation !== 'clarification') return;
+        const { operation } = h.request.body;
+        const { tdoc } = h as Handler & { tdoc: any };
+        if (!validJuryReply(operation, tdoc?.docId)) throw new ValidationError('operation');
+        if (!h.user.own(tdoc)) h.checkPerm(PERM.PERM_EDIT_CONTEST);
         await h.limitRate('sitoj_jury', 60, 40, String(h.user._id));
-        const { did, tid } = h.args;
+        const { did } = h.args;
         if (!did) return;
         if (typeof did !== 'string' || !/^[a-f\d]{24}$/i.test(did)) throw new ValidationError('did');
         const doc = await ContestModel.getClarification(h.domain._id, new ObjectId(did));
-        if (!doc?.owner || String(doc.parentId) !== String(tid)) throw new ValidationError('did');
+        if (!doc || !validJuryReply(operation, tdoc.docId, doc)) throw new ValidationError('did');
     });
     ctx.on('handler/before-operation/ContestScoreboard', async (h: Handler) => {
-        if (h.args.operation === 'unlock') await h.limitRate('sitoj_unlock', 60, 5, String(h.user._id));
+        if (h.request.body.operation !== 'unlock') throw new ValidationError('operation');
+        await h.limitRate('sitoj_unlock', 60, 5, String(h.user._id));
     });
 }
 
-function scoreboard(h: Handler) {
-    const d = h.response.body;
-    const { tdoc, event, rows, udict, availableViews, groups = [] } = d;
-    const canViewHidden = ContestModel.canViewHiddenScoreboard.call(h, tdoc);
-    const realtime = canViewHidden && ['true', '1', 'on'].includes(h.request.query.realtime);
-    const locked = event.locked && !realtime;
-    const withheld = locked && (!hasFrozenProjection(tdoc.rule) || containsLateRecord(rows, tdoc.lockAt));
+// These hooks run outside the optional template switch, including classic,
+// legacy, JSON, PJAX, and all view routes shared with homework.
+function installBoardProtection(ctx: Context) {
+    const requests = new WeakMap<Handler, { version: string; policy: ReturnType<typeof boardPolicy>; frozen: boolean }>();
+    ctx.on('handler/error/ContestScoreboard', async (h: Handler) => { detachBoard(h.response); });
+    ctx.on('handler/before/ContestScoreboard#get', async (h: Handler) => {
+        const t = (h as Handler & { tdoc: any }).tdoc;
+        try {
+            const frozen = ContestModel.isLocked(t);
+            const policy = boardPolicy(h.args.view ?? 'default', Types.Boolean[0](h.args.realtime),
+                ContestModel.canViewHiddenScoreboard.call(h, t), h.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO), frozen);
+            requests.set(h, { version: boardVersion(t), policy, frozen });
+            if (policy.projectDownload) h.args.view = 'default';
+        } catch {
+            detachBoard(h.response);
+            throw new ContestScoreboardHiddenError(h.args.tid);
+        }
+        if (requests.get(h)!.policy.projectDownload) await h.limitRate('scoreboard_download', 60, 3);
+    });
+    ctx.on('handler/after/ContestScoreboard#get', async (h: Handler) => {
+        const raw = detachBoard(h.response);
+        try {
+            const state = requests.get(h);
+            const t = (h as Handler & { tdoc: any }).tdoc;
+            const current = await ContestModel.get(h.domain._id, t.docId);
+            if (!state || !current || state.version !== boardVersion(current)
+                || state.frozen !== ContestModel.isLocked(current)
+                || !ContestModel.canShowScoreboard.call(h, current)) throw new Error();
+            const { policy } = state;
+            if (policy.view !== 'default' && !policy.projectDownload) {
+                // Only an unfrozen, private-info-authorized native download reaches here.
+                Object.assign(h.response, raw);
+                return;
+            }
+            const assigned = t.rule === 'homework' && t.assign?.length
+                ? new Set<number>((await UserModel.listGroup(h.domain._id, undefined, t.assign)).flatMap(g => g.uids))
+                : undefined;
+            let fresh = true;
+            if (policy.locked && hasFrozenProjection(current.rule)) {
+                const cursor = ContestModel.getMultiStatus(h.domain._id, { docId: current.docId });
+                for await (const status of cursor) {
+                    const expected = ContestModel.RULES[current.rule].stat(current, status.journal || []);
+                    if (!currentProjection(status, expected)) { fresh = false; break; }
+                }
+            }
+            const d = projectBoard(raw.body, { ...policy, uid: h.user._id }, assigned, fresh);
+            d.boardLocked = policy.locked;
+            if (policy.projectDownload) {
+                if (d.withheld) throw new Error();
+                const rows = exportCells(d.rows);
+                const file = policy.view === 'csv' ? boardCsv(rows)
+                    : await h.renderHTML('contest_scoreboard_download_html.html', { rows, tdoc: t });
+                h.binary(file, t.title + '.' + policy.view);
+                return;
+            }
+            if (policy.locked || !policy.privateInfo) {
+                d.availableViews = Object.fromEntries(Object.entries(d.availableViews || {})
+                    .filter(([id]) => ['default', 'csv', 'html'].includes(id)));
+            }
+            const modern = h.request.query.classic !== '1' && !h.session.legacy;
+            if (modern && h.args.pjax) scoreboard(h, d);
+            Object.assign(h.response, { ...raw, body: d, pjax: modern ? 'partials/sj_scoreboard.html' : raw.pjax });
+        } catch {
+            detachBoard(h.response);
+            throw new ContestScoreboardHiddenError(h.args.tid);
+        }
+    });
+}
+
+function scoreboard(h: Handler, d = h.response.body) {
+    const { tdoc, rows, udict, availableViews, groups = [], withheld, boardLocked: locked } = d;
+    const hw = tdoc.rule === 'homework';
     const privateInfo = h.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO);
     const exports = Object.entries(availableViews || {}).filter(([id]) => id !== 'default'
         && (!locked || (!withheld && ['csv', 'html'].includes(id)))).map(([id, name]) => ({
         label: ['csv', 'html', 'ghost'].includes(id) ? id.toUpperCase() : h.translate(String(name)),
-        href: h.url(event.hw ? 'homework_scoreboard_view' : 'contest_scoreboard_view', { tid: tdoc.docId, view: id }),
+        href: h.url(hw ? 'homework_scoreboard_view' : 'contest_scoreboard_view', { tid: tdoc.docId, view: id }),
     }));
     d.board = {
-        locked, withheld, exports, privateInfo,
-        unlock: event.locked && event.ended && h.user.own(tdoc),
+        locked, withheld, exports, privateInfo, frozen: ContestModel.isLocked(tdoc),
+        key: [h.domain._id, tdoc.docId, h.user._id].join('/'),
+        unlock: ContestModel.isLocked(tdoc) && ContestModel.isDone(tdoc) && h.user.own(tdoc),
         headers: withheld ? [] : (rows[0] || []).map(c => ({
             type: c.type, title: scoreText(c.value), pid: c.type === 'problem' ? c.raw : undefined,
         })),
@@ -54,10 +128,10 @@ async function problemList(h: Handler) {
     if (event.score && h.user.hasPerm(PERM.PERM_VIEW_CONTEST_SCOREBOARD)
         && (!event.locked || hasFrozenProjection(t.rule))) {
         try {
-            const [, , , totals] = await ContestModel.getScoreboard.call(h, h.domain._id, t.docId, {
+            const [, rows, , totals] = await ContestModel.getScoreboard.call(h, h.domain._id, t.docId, {
                 isExport: false, showDisplayName: false, ...(event.locked ? { lockAt: t.lockAt } : {}),
             });
-            stats = totals;
+            if (!event.locked || !containsLateRecord(rows, t.lockAt)) stats = totals;
         } catch (error) { console.warn('[sitoj-theme] contest statistics unavailable', error); }
     }
     d.tasks = t.pids.map(pid => {
@@ -68,7 +142,7 @@ async function problemList(h: Handler) {
             pid, title: pdict[pid]?.title, accepted: visible?.status === 1,
             state: !status?.rid ? '未尝试' : visible?.status != null ? verdict(visible.status) : '已提交',
             max: d.showScore ? t.score?.[pid] ?? 100 : undefined,
-            score: visible?.score != null ? status.penaltyScore ?? (t.score?.[pid] ?? 100) * visible.score / 100 : undefined,
+            score: canViewRecord && status?.rid ? weightedScore(t.rule, t.score?.[pid], status, visible) : undefined,
             rid: visible?._id, correction: correction?.rid,
             totals: stats[pid] && [stats[pid].nAccept, stats[pid].nSubmit],
             config: pdict[pid]?.config,
