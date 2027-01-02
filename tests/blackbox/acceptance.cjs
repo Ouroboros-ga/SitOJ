@@ -574,6 +574,29 @@ test('D · 题单转换按目标团队权限拦截隐藏副本和隐藏原题，
     assert.deepEqual(saved.pids, [hidden, 87321]);
 });
 
+test('D · 题单中同源引用只引入一次，作业、自动公开列表和比赛按首次出现的目标题号去重', async () => {
+    const { DomainModel: teams, ProblemModel: problems, TrainingModel: training, ContestModel: contests } = api;
+    const origin = 'dedupbank';
+    const source = 'dedupfrom';
+    const target = 'dedupto';
+    for (const id of [origin, source, target]) await teams.add(id, 2, id, '');
+    await teams.edit(origin, { share: target });
+    for (const title of ['甲', '乙', '丙']) await problems.add(origin, '', title, '', 2);
+    const ids = [];
+    for (const pid of [1, 2, 1, 3, 3]) ids.push(await problems.copy(origin, pid, source));
+    for (const pid of [2, 1]) await problems.copy(origin, pid, target);
+    const tid = await training.add(source, '同源练习', '', 2, [{ _id: 1, title: '练习', pids: ids, requireNids: [] }]);
+    for (const type of ['homework', 'contest']) {
+        const result = await convertTraining(source, target, 2, tid, ids, type, { hideScope: 'all', autoHide: 'on' });
+        assert.ok(result.createdEvent, result.errorMessage);
+        const saved = await contests.get(target, new api.ObjectId(result.createdEvent.viewUrl.split('/').pop()));
+        assert.deepEqual(saved.pids, [2, 1, 3]);
+        if (type === 'homework') assert.deepEqual(saved.sitojAutoUnhidePids, [2, 1, 3]);
+        assert.equal(await problems.count(target, {}), 3);
+        assert.equal(await problems.count(target, { hidden: true }), 3);
+    }
+});
+
 test('D · 无脚本题单转换直接发布作业，再转比赛复用同一引用，取消公开和互看均生效', async t => {
     const { DomainModel: teams, ProblemModel: problems, TrainingModel: training, ContestModel: contests } = api;
     const path = '/domain/training-to-contest';
