@@ -4,8 +4,11 @@
   <h1>登录</h1>
   <form method="POST" class="sj-login">
     {% if model.system.get('server.login') %}
-      <label>用户名<input class="textbox" name="uname" type="text" required autofocus autocomplete="username webauthn"></label>
-      <label>密码<input class="textbox" name="password" type="password" required autocomplete="current-password"></label>
+      <label>学号 / 用户名 / 邮箱
+        <input class="textbox" name="uname" type="text" required autofocus autocomplete="username webauthn" placeholder="请输入学号、用户名或邮箱">
+      </label>
+      <p class="sj-field-note">课程正式账号默认使用学号登录，请勿填写中文姓名。</p>
+      <label>密码<input class="textbox" name="password" type="password" required autocomplete="current-password" placeholder="请输入密码"></label>
       <div class="sj-login-options"><label><input type="checkbox" name="rememberme" class="checkbox"> 记住我</label><a href="{{ url('user_lostpass') }}">忘记密码？</a></div>
       <input type="hidden" name="tfa" value=""><input type="hidden" name="authnChallenge" value="">
       <input type="submit" value="登录" name="login_submit" class="expanded primary button">
@@ -14,7 +17,7 @@
       <a href="{{ url('user_oauth',type=v.id,query={redirect:redirect}) }}" class="expanded button">{{ _(v.text) }}</a>
     {% endfor %}
     {% if handler.user.hasPriv(PRIV.PRIV_REGISTER_USER) and model.system.get('server.login') %}
-      <p class="text-center"><a href="{{ url('user_register') }}">注册账号</a></p>
+      <p class="text-center"><a href="{{ url('user_register') }}">自主注册账号</a></p>
     {% endif %}
   </form>
 </div>

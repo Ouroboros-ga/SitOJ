@@ -591,12 +591,32 @@ export function validateFormFields(ctx: FormValidationContext): FormValidationIs
         if (hasField('content')) add('content', validateContent(valOf('content'), 65535, '回复内容'));
     } else if (isLoginForm(ctx)) {
         if (hasField('uname') && !valOf('uname').trim()) {
-            add('uname', '请填写用户名或邮箱。');
+            add('uname', '请填写学号、用户名或邮箱。');
         }
         if (hasField('password')) {
             add('password', validatePassword(valOf('password')));
         }
-    } else if (page === 'user_register' || page === 'user_lostpass') {
+    } else if (page === 'user_register') {
+        const isSingleStep = hasField('uname') && hasField('password');
+        if (isSingleStep) {
+            add('uname', validateUsername(valOf('uname')));
+            add('password', validatePassword(valOf('password')));
+            if (hasField('verifyPassword')) {
+                const vp = valOf('verifyPassword');
+                if (!vp) add('verifyPassword', '请再次输入密码以确认。');
+                else if (vp !== valOf('password')) add('verifyPassword', '两次输入的密码不一致，请重新输入。');
+            }
+            const sid = valOf('studentId').trim();
+            if (hasField('studentId') && sid && !/^[A-Za-z0-9_.-]{1,32}$/.test(sid)) {
+                add('studentId', '学号仅支持 1~32 位字母、数字、下划线、横线或点。');
+            }
+            if (hasField('mail') && valOf('mail').trim()) {
+                add('mail', validateEmail(valOf('mail')));
+            }
+        } else if (hasField('mail')) {
+            add('mail', validateEmail(valOf('mail')));
+        }
+    } else if (page === 'user_lostpass') {
         if (hasField('mail')) add('mail', validateEmail(valOf('mail')));
     } else if (page === 'user_register_with_code') {
         const unameField = byName.get('uname');

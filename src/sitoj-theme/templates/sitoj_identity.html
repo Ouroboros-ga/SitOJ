@@ -34,6 +34,34 @@
       <input type="submit" value="确认退出" class="expanded primary button">
       <p class="text-center"><a href="{{ url('homepage') }}">取消</a></p>
     </form>
+  {% elif page_name == 'user_register' and singleStepRegister %}
+    <form method="post" action="{{ quickRegisterUrl }}" class="sj-login" data-sitoj-submit="native" data-sitoj-validate="on" captcha>
+      {% if errorMessage %}
+        <p class="sj-form-alert" role="alert">{{ errorMessage }}</p>
+      {% endif %}
+      {% if formValues.redirect %}<input type="hidden" name="redirect" value="{{ formValues.redirect }}">{% endif %}
+      <label>用户名
+        <input class="textbox" name="uname" type="text" value="{{ formValues.uname or '' }}" required autofocus autocomplete="username" placeholder="建议使用学号或英文昵称（3~31位）">
+      </label>
+      <label>密码
+        <input class="textbox" name="password" type="password" required autocomplete="new-password" placeholder="至少 6 位字符">
+      </label>
+      <label>确认密码
+        <input class="textbox" name="verifyPassword" type="password" required autocomplete="new-password" placeholder="再次输入密码">
+      </label>
+      <label>学号（建议填写，便于课程花名册自动关联）
+        <input class="textbox" name="studentId" type="text" value="{{ formValues.studentId or '' }}" autocomplete="off" placeholder="例如 2026010101">
+      </label>
+      <label>真实姓名（可选，便于任课教师识别）
+        <input class="textbox" name="realName" type="text" value="{{ formValues.realName or '' }}" autocomplete="name" placeholder="例如 张三">
+      </label>
+      <label>邮箱（可选，留空由系统自动生成）
+        <input class="textbox" name="mail" type="email" value="{{ formValues.mail or '' }}" autocomplete="email" placeholder="可留空">
+      </label>
+      {{ captcha|safe }}
+      <input id="submit" type="submit" value="完成注册并登录" class="expanded primary button">
+    </form>
+    <p class="text-center"><a href="{{ url('user_login') }}">已有账号？返回登录</a></p>
   {% elif page_name == 'user_register' or page_name == 'user_lostpass' %}
     {% set register = page_name == 'user_register' %}
     {% if not register and not model.system.get('smtp.user') %}
