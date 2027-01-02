@@ -4,7 +4,9 @@ import { author } from './author';
 import { explain, request } from './dom';
 import { records } from './records';
 import { chapters } from './chapters';
-import { historyList, submitCode } from './judge';
+import { historyList, runAllSamples, submitCode } from './judge';
+import { mountCodeEditor } from './code-editor';
+import type { SampleCase } from '../lib/workspace-core';
 
 export interface Editor {
     pid: number;
@@ -22,80 +24,178 @@ export interface Editor {
     solution: string;
     discussion: string;
     history: string;
+    samples?: SampleCase[];
+    wsBase?: string;
 }
 
-function coding(site: Site, editor: Editor) {
-    const row = document.querySelector<HTMLElement>('.problem-content-container')?.closest<HTMLElement>('.row[data-sticky-parent]');
-    if (!row) return;
-    const section = document.createElement('section');
-    section.className = 'sj sj-card sj-code';
-    section.innerHTML = `<form method="post" data-sitoj-guard="off" data-sitoj-submit="native">
-      <div class="sj-line">
-        <h2>代码编辑器</h2>
-        <div class="sj-line"><select name="lang" aria-label="编程语言"></select>
-        <button type="button" class="sj-reset" data-reset title="重置代码" aria-label="重置代码"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></svg></button></div>
-      </div>
-      <textarea class="sj-source" aria-label="代码" name="code" required spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" placeholder="在这里编写代码"></textarea>
-      <span class="sj-scope"></span>
-      <div data-pretest>
-        <div class="sj-line"><label for="sj-input">自定义输入</label><button class="sj-reset" type="button" data-fill>填入样例</button></div>
-        <textarea name="input" id="sj-input" aria-label="自定义输入" spellcheck="false" rows="2"></textarea>
-      </div>
-      <div class="sj-line"><small role="status"></small><div class="sj-line">
-        <button class="sj-btn" name="pretest" value="true">▷　试运行</button>
-        <button class="sj-btn primary" data-sj-send>提交代码</button>
-      </div></div>
-      <div class="sj-output" data-results aria-live="polite" hidden></div>
-    </form>`;
-    const back = document.createElement('div');
-    back.className = 'sj sj-line sj-back';
-    back.innerHTML = `<div class="sj-line"><a></a><span></span></div><button type="button" class="sj-reset" data-expand aria-pressed="false">专注模式</button>`;
-    const anchor = back.querySelector('a')!;
-    anchor.textContent = '←　返回' + editor.originLabel;
-    anchor.href = editor.origin;
-    if (document.referrer && editor.originLabel === '题库') {
+function extractSamplesFromDom(root: ParentNode): SampleCase[] {
+    const inputs = Array.from(root.querySelectorAll<HTMLElement>('.problem-content pre code[class*="language-input"]'));
+    const outputs = Array.from(root.querySelectorAll<HTMLElement>('.problem-content pre code[class*="language-output"]'));
+    const total = Math.max(inputs.length, outputs.length);
+    const out: SampleCase[] = [];
+    for (let i = 0; i < total; i += 1) {
+        out.push({
+            id: String(i + 1),
+            label: `样例 ${i + 1}`,
+            input: (inputs[i]?.textContent || '').replace(/\r\n/g, '\n').replace(/\n$/, ''),
+            output: (outputs[i]?.textContent || '').replace(/\r\n/g, '\n').replace(/\n$/, ''),
+        });
+    }
+    return out;
+}
+
+function bindBackLink(anchor: HTMLAnchorElement | null, originLabel: string) {
+    if (!anchor || !document.referrer || originLabel !== '题库') return;
+    try {
         const previous = new URL(document.referrer);
         if (previous.origin === location.origin && previous.pathname === anchor.pathname) {
             anchor.href = previous.href;
-            if (history.length > 1) anchor.onclick = e => {
-                if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                history.back();
-            };
+            if (history.length > 1) {
+                anchor.onclick = (e) => {
+                    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    history.back();
+                };
+            }
         }
-    }
-    back.querySelector('span')!.textContent = editor.source;
-    row.before(back);
-    const form = section.querySelector('form')!;
-    form.action = editor.post;
-    const lang = form.querySelector('select')!;
-    const code = form.querySelector<HTMLTextAreaElement>('[name=code]')!;
-    const input = form.querySelector<HTMLTextAreaElement>('[name=input]')!;
-    const run = form.querySelector<HTMLButtonElement>('[name=pretest]')!;
-    const feedback = form.querySelector('small')!;
-    const focus = back.querySelector<HTMLButtonElement>('[data-expand]')!;
-    section.querySelector('.sj-scope')!.textContent = '代码可见范围 · ' + editor.scope;
-    section.querySelector<HTMLElement>('[data-pretest]')!.hidden = run.hidden = !editor.pretest;
-    const fill = section.querySelector<HTMLButtonElement>('[data-fill]')!;
-    const sample = () => row.querySelector<HTMLElement>('.problem-content pre code[class*="language-input"]')?.textContent || '';
-    fill.hidden = !sample();
-    fill.onclick = () => {
-        if (!input.value || confirm('用样例替换当前输入？')) input.value = sample().replace(/\n$/, '');
-        input.focus();
+    } catch { /* ignore invalid referrer */ }
+}
+
+function bindStarButtons(selector: string, reloadOnUnstar = false) {
+    const alert = document.querySelector<HTMLElement>('.sj-library .sj-feedback');
+    document.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
+        if (btn.dataset.sjStarBound) return;
+        btn.dataset.sjStarBound = '1';
+        btn.onclick = async () => {
+            if (btn.disabled) return;
+            const next = btn.getAttribute('aria-pressed') !== 'true';
+            btn.disabled = true;
+            if (alert) alert.hidden = true;
+            try {
+                const body = new URLSearchParams({ operation: 'star', star: String(next) });
+                await request(btn.dataset.sjStar!, { method: 'POST', body }, '暂时无法更新收藏，请重试。');
+                btn.setAttribute('aria-pressed', String(next));
+                btn.title = next ? '取消收藏' : '收藏';
+                if (reloadOnUnstar && !next) location.reload();
+            } catch (error) {
+                if (alert) {
+                    alert.textContent = explain(error, '暂时无法更新收藏，请重试。');
+                    alert.hidden = false;
+                    btn.after(alert);
+                }
+            } finally {
+                btn.disabled = false;
+            }
+        };
+    });
+}
+
+function enhanceServerWorkspace(site: Site, editor: Editor, shell: HTMLElement) {
+    const section = shell.querySelector<HTMLElement>('[data-sj-editor-panel]');
+    const form = section?.querySelector<HTMLFormElement>('form');
+    if (!section || !form) return;
+
+    const backAnchor = shell.querySelector<HTMLAnchorElement>('[data-sj-back]');
+    bindBackLink(backAnchor, editor.originLabel);
+    bindStarButtons('[data-sj-star]');
+
+    const lang = form.querySelector<HTMLSelectElement>('select[name=lang]')!;
+    const code = form.querySelector<HTMLTextAreaElement>('textarea[name=code]')!;
+    const input = form.querySelector<HTMLTextAreaElement>('textarea[name=input]')!;
+    const run = form.querySelector<HTMLButtonElement>('button[name=pretest]')!;
+    const feedback = form.querySelector<HTMLElement>('[data-editor-feedback]') || form.querySelector('small')!;
+    const focus = shell.querySelector<HTMLButtonElement>('[data-expand]');
+    const editorBox = form.querySelector<HTMLElement>('[data-editor-box]');
+    const cursorEl = form.querySelector<HTMLElement>('[data-cursor-pos]');
+    const ceBanner = form.querySelector<HTMLElement>('[data-ce-banner]');
+
+    const samples = editor.samples?.length ? editor.samples : extractSamplesFromDom(shell);
+    let activeSampleIndex: number | null = samples.length ? 0 : null;
+
+    const pillsWrap = form.querySelector<HTMLElement>('[data-sample-pills]');
+    const expectedPreview = form.querySelector<HTMLElement>('[data-expected-preview]');
+    const expectedText = form.querySelector<HTMLElement>('[data-expected-text]');
+
+    const selectSample = (idx: number | null) => {
+        activeSampleIndex = idx;
+        pillsWrap?.querySelectorAll<HTMLButtonElement>('[data-sample-idx]').forEach((btn) => {
+            const isTarget = idx === null
+                ? btn.dataset.sampleIdx === 'custom'
+                : btn.dataset.sampleIdx === String(idx);
+            btn.classList.toggle('is-active', isTarget);
+        });
+        if (idx !== null && samples[idx]) {
+            input.value = samples[idx].input;
+            if (expectedPreview && expectedText) {
+                expectedText.textContent = samples[idx].output;
+                expectedPreview.hidden = !samples[idx].output;
+            }
+        } else if (expectedPreview) {
+            expectedPreview.hidden = true;
+        }
     };
-    // Use the form's default submit type: Hydro's global [type=submit] click
-    // timer conflates both actions for 5 s. The request lifecycle locks them.
-    submitCode(form, feedback, run);
-    row.addEventListener('click', e => {
+
+    pillsWrap?.addEventListener('click', (e) => {
+        const btn = (e.target as Element)?.closest<HTMLButtonElement>('[data-sample-idx]');
+        if (!btn) return;
+        const raw = btn.dataset.sampleIdx;
+        if (raw === 'custom') {
+            selectSample(null);
+            input.focus();
+            return;
+        }
+        const parsed = Number(raw);
+        if (Number.isInteger(parsed) && samples[parsed]) {
+            selectSample(parsed);
+        }
+    });
+
+    input.addEventListener('input', () => {
+        if (activeSampleIndex !== null && samples[activeSampleIndex] && input.value !== samples[activeSampleIndex].input) {
+            selectSample(null);
+        }
+    });
+
+    const codeEditor = mountCodeEditor(editorBox, code, lang, cursorEl, ceBanner);
+
+    const runAllBtn = form.querySelector<HTMLButtonElement>('[data-run-all]');
+    if (runAllBtn && samples.length >= 2) {
+        runAllBtn.onclick = async () => {
+            if (runAllBtn.disabled) return;
+            runAllBtn.disabled = true;
+            try {
+                await runAllSamples(form, samples, editor.wsBase, (diags) => codeEditor.setDiagnostics(diags));
+            } finally {
+                runAllBtn.disabled = false;
+            }
+        };
+    }
+
+    submitCode(form, feedback, run, {
+        wsBase: editor.wsBase,
+        getExpectedOutput: () => (activeSampleIndex !== null && samples[activeSampleIndex] ? samples[activeSampleIndex].output : null),
+        onDiagnostics: (diags) => codeEditor.setDiagnostics(diags),
+    });
+
+    // 兼容题面内样例块的「填入试运行」按钮
+    shell.addEventListener('click', (e) => {
         const button = (e.target as Element)?.closest('.scratchpad-fill-button');
-        if (!button || document.documentElement.classList.contains('mode--scratchpad')) return;
+        if (!button || !editor.pretest) return;
         const sampleText = button.closest('.sample')?.querySelector('pre code')?.textContent;
-        if (!sampleText || !editor.pretest) return;
+        if (!sampleText) return;
         e.preventDefault();
         e.stopPropagation();
-        if (!input.value || confirm('用样例替换当前输入？')) input.value = sampleText.replace(/\n$/, '');
+        const cleaned = sampleText.replace(/\r\n/g, '\n').replace(/\n$/, '');
+        const matchedIdx = samples.findIndex((s) => s.input === cleaned);
+        if (matchedIdx !== -1) selectSample(matchedIdx);
+        else {
+            selectSample(null);
+            input.value = cleaned;
+        }
         input.focus();
     }, true);
+
+    // 本机草稿保存与恢复
     const key = 'sitoj:draft:' + site.uid + ':' + editor.post + ':' + (editor.draftScope ? editor.draftScope + ':' : '');
     const drafts = new Map<string, string>();
     const read = (name: string) => {
@@ -103,139 +203,118 @@ function coding(site: Site, editor: Editor) {
         catch { return drafts.get(name) || ''; }
     };
     const last = read('preferred') || editor.lang;
-    editor.langs.forEach(({ id, label }) => lang.add(new Option(label, id, false, id === last)));
+    if (last && Array.from(lang.options).some((opt) => opt.value === last)) {
+        lang.value = last;
+    }
     const restore = () => {
         code.value = read('code:' + lang.value);
         feedback.textContent = code.value ? '已恢复本机草稿' : '';
+        codeEditor.refresh();
     };
     restore();
     lang.onchange = restore;
-    code.oninput = () => {
+    code.addEventListener('input', () => {
         const name = 'code:' + lang.value;
         drafts.set(name, code.value);
         try {
             localStorage.setItem(key + 'preferred', lang.value);
             localStorage.setItem(key + name, code.value);
             feedback.textContent = '已保存到本机';
-        } catch { feedback.textContent = '本机无法保存草稿'; }
-    };
-    section.querySelector<HTMLButtonElement>('[data-reset]')!.onclick = () => {
+        } catch {
+            feedback.textContent = '本机无法保存草稿';
+        }
+    });
+
+    form.querySelector<HTMLButtonElement>('[data-reset]')?.addEventListener('click', () => {
         if (code.value && !confirm('重置当前语言的代码？本机草稿也会清空。')) return;
         code.value = '';
+        codeEditor.setDiagnostics([]);
         code.dispatchEvent(new Event('input'));
         feedback.textContent = '已重置';
         code.focus();
-    };
-    code.onkeydown = e => {
+    });
+
+    code.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
             e.preventDefault();
             form.requestSubmit(form.querySelector<HTMLButtonElement>('[data-sj-send]')!);
-            return;
         }
-        if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey) return;
-        e.preventDefault();
-        code.setRangeText('    ', code.selectionStart, code.selectionEnd, 'end');
-        code.dispatchEvent(new Event('input'));
-    };
-    focus.onclick = () => {
-        const full = section.classList.toggle('sj-full');
-        focus.setAttribute('aria-pressed', String(full));
-        focus.textContent = full ? '退出专注' : '专注模式';
-        document.body.classList.toggle('sj-lock', full);
-        if (full) form.querySelector('h2')!.after(focus);
-        else back.append(focus);
-        code.focus();
-    };
-    section.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && section.classList.contains('sj-full')) focus.click();
     });
-    row.classList.add('sj-workspace');
-    const left = row.querySelector<HTMLElement>(':scope > .medium-9')!;
-    left.after(section);
-    const tabs = document.createElement('nav');
-    tabs.className = 'sj sj-tabs sj-editor-tabs';
-    tabs.setAttribute('aria-label', '题目');
-    const content = Array.from(left.children) as HTMLElement[];
-    const extra = document.createElement('div');
-    extra.className = 'sj sj-history';
-    extra.hidden = true;
-    left.prepend(tabs);
-    left.append(extra);
-    const switchTab = (label: string, show?: (panel: HTMLDivElement) => void) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = label;
-        button.setAttribute('aria-pressed', String(!show));
-        tabs.append(button);
-        button.onclick = () => {
-            for (const tab of Array.from(tabs.children)) tab.setAttribute('aria-pressed', String(tab === button));
-            content.forEach(item => { item.hidden = !!show; });
-            const panel = document.createElement('div');
-            extra.replaceChildren(panel);
-            extra.hidden = !show;
-            show?.(panel);
+
+    // 专注模式切换
+    if (focus) {
+        const toolbar = focus.parentElement;
+        focus.onclick = () => {
+            const full = section.classList.toggle('sj-full');
+            focus.setAttribute('aria-pressed', String(full));
+            focus.textContent = full ? '退出专注' : '专注模式';
+            document.body.classList.toggle('sj-lock', full);
+            if (full) form.querySelector('h2')!.after(focus);
+            else toolbar?.prepend(focus);
+            code.focus();
+            codeEditor.refresh();
         };
-        return button;
-    };
-    switchTab('题目描述');
-    const mine = switchTab('我的提交', pane => {
-        if (editor.mine) void historyList(pane, editor.mine, site.uid, false);
-        else pane.textContent = '暂未开放提交记录。';
-    });
-    switchTab('同学提交', pane => {
-        if (editor.peers) void historyList(pane, editor.peers, site.uid, true);
-        else pane.textContent = '同学提交未开放。' + editor.scope + '。';
-    });
-    if (editor.solution || editor.discussion || editor.history) switchTab('题解与讨论', pane => {
-        for (const [href, label] of [[editor.solution, '查看题解'], [editor.discussion, '查看讨论'], [editor.history, '查看任务提交']]) {
-            if (!href) continue;
-            const a = document.createElement('a');
-            a.className = 'sj-tool';
-            a.textContent = label + '　›';
-            a.href = href;
-            pane.append(a);
-        }
-    });
-    form.addEventListener('sj-judged', () => {
-        if (mine.getAttribute('aria-pressed') === 'true') mine.click();
-    });
-    const more = row.querySelector<HTMLElement>(':scope > .medium-3');
-    if (more) {
-        const details = document.createElement('details');
-        details.className = 'sj sj-more';
-        const summary = document.createElement('summary');
-        summary.textContent = '更多操作';
-        details.append(summary);
-        row.append(details);
-        details.append(more);
+        section.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && section.classList.contains('sj-full')) focus.click();
+        });
+    }
+
+    // 左侧题面 / 我的提交 / 同学提交 / 题解与讨论 Tab 切换
+    const tabs = shell.querySelector<HTMLElement>('[data-sj-problem-tabs]');
+    const statementEl = shell.querySelector<HTMLElement>('[data-sj-statement]');
+    const historyEl = shell.querySelector<HTMLElement>('[data-sj-history]');
+    if (tabs && statementEl && historyEl) {
+        const activateTab = (tabName: string) => {
+            tabs.querySelectorAll<HTMLButtonElement>('button[data-tab]').forEach((btn) => {
+                btn.setAttribute('aria-pressed', String(btn.dataset.tab === tabName));
+            });
+            const isStatement = tabName === 'statement';
+            statementEl.hidden = !isStatement;
+            historyEl.hidden = isStatement;
+            if (isStatement) return;
+            const pane = document.createElement('div');
+            historyEl.replaceChildren(pane);
+            if (tabName === 'mine') {
+                if (editor.mine) void historyList(pane, editor.mine, site.uid, false);
+                else pane.textContent = '暂未开放提交记录。';
+            } else if (tabName === 'peers') {
+                if (editor.peers) void historyList(pane, editor.peers, site.uid, true);
+                else pane.textContent = '同学提交未开放。' + editor.scope + '。';
+            } else if (tabName === 'discuss') {
+                for (const [href, label] of [
+                    [editor.solution, '查看题解'],
+                    [editor.discussion, '查看讨论'],
+                    [editor.history, '查看任务提交'],
+                ]) {
+                    if (!href) continue;
+                    const a = document.createElement('a');
+                    a.className = 'sj-tool';
+                    a.textContent = label + '　›';
+                    a.href = href;
+                    pane.append(a);
+                }
+            }
+        };
+
+        tabs.addEventListener('click', (e) => {
+            const btn = (e.target as Element)?.closest<HTMLButtonElement>('button[data-tab]');
+            if (!btn?.dataset.tab) return;
+            activateTab(btn.dataset.tab);
+        });
+
+        form.addEventListener('sj-judged', () => {
+            const mineBtn = tabs.querySelector<HTMLButtonElement>('button[data-tab="mine"]');
+            if (mineBtn?.getAttribute('aria-pressed') === 'true') activateTab('mine');
+        });
     }
 }
 
 function library() {
     const form = document.querySelector<HTMLFormElement>('.sj-library-controls');
     if (!form) return;
-    const alert = document.querySelector<HTMLElement>('.sj-library .sj-feedback')!;
     const onlyFavorites = new URLSearchParams(location.search).get('star') === '1';
     // Hydro mounts an additional form on its own [data-star] containers.
-    document.querySelectorAll<HTMLButtonElement>('.sj-library [data-sj-star]').forEach(btn => {
-        btn.onclick = async () => {
-            if (btn.disabled) return;
-            const next = btn.getAttribute('aria-pressed') !== 'true';
-            btn.disabled = true;
-            alert.hidden = true;
-            try {
-                const body = new URLSearchParams({ operation: 'star', star: String(next) });
-                await request(btn.dataset.sjStar!, { method: 'POST', body }, '暂时无法更新收藏，请重试。');
-                btn.setAttribute('aria-pressed', String(next));
-                btn.title = next ? '取消收藏' : '收藏';
-                if (onlyFavorites && !next) location.reload();
-            } catch (error) {
-                alert.textContent = explain(error, '暂时无法更新收藏，请重试。');
-                alert.hidden = false;
-                btn.after(alert);
-            } finally { btn.disabled = false; }
-        };
-    });
+    bindStarButtons('.sj-library [data-sj-star]', onlyFavorites);
 }
 
 export function initWorkspace(site: Site) {
@@ -259,7 +338,15 @@ export function initWorkspace(site: Site) {
         if (site.page !== 'problem_edit.html') link(site.author.assign, '加入作业');
         document.querySelector('#panel > .main > .row, .sj-faculty > .sj-panel > .row')?.before(bar);
     }
-    if (site.editor) coding(site, site.editor);
+
+    const problemShell = document.querySelector<HTMLElement>('[data-sitoj-problem]');
+    if (problemShell && site.editor) {
+        enhanceServerWorkspace(site, site.editor, problemShell);
+    } else if (problemShell) {
+        bindBackLink(problemShell.querySelector<HTMLAnchorElement>('[data-sj-back]'), problemShell.querySelector<HTMLAnchorElement>('[data-sj-back]')?.dataset.originLabel || '');
+        bindStarButtons('[data-sj-star]');
+    }
+
     if (site.page === 'problem_main.html') library();
     if (site.page === 'training_edit.html') chapters();
     if (site.publisher) publish(site, site.publisher);
