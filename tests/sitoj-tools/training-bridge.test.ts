@@ -132,4 +132,65 @@ test('validateBridgeForm validates contest and homework inputs', () => {
         assert.deepEqual(hwOk.data.selectedDocIds, [1001]);
         assert.equal(hwOk.data.rule, 'homework');
     }
+
+    // datetime-local + 完整分组/补交/封榜/hideScope 配置校验
+    const modernHw = validateBridgeForm({
+        tid: '65f000000000000000000001',
+        selectedDocIds: ['1001'],
+        targetDomainId: 'c_2026_1',
+        targetType: 'homework',
+        title: '第二周作业',
+        beginAt: '2026-12-25T08:00',
+        endAt: '2026-12-30T23:59',
+        assign: '1 班, 2 班',
+        extensionDays: '3',
+        penaltyFraction: '0.8',
+        hideScope: 'imported_only',
+        autoHide: true,
+    });
+    assert.equal(modernHw.ok, true);
+    if (modernHw.ok) {
+        assert.equal(modernHw.data.beginAtDate, '2026-12-25');
+        assert.equal(modernHw.data.endAtTime, '23:59');
+        assert.deepEqual(modernHw.data.assign, ['1 班', '2 班']);
+        assert.equal(modernHw.data.extensionDays, 3);
+        assert.equal(modernHw.data.penaltyFraction, 0.8);
+        assert.equal(modernHw.data.hideScope, 'imported_only');
+    }
+
+    const badLock = validateBridgeForm({
+        tid: '65f000000000000000000001',
+        selectedDocIds: ['1001'],
+        targetDomainId: 'c_2026_1',
+        targetType: 'contest',
+        rule: 'acm',
+        title: '封榜越界测试',
+        beginAt: '2026-12-25T14:00',
+        durationHours: '2',
+        lockMinutes: '120',
+    });
+    assert.equal(badLock.ok, false);
+
+    // hideImportedOnly 仅隐藏新引入的外部题，不误改目标团队已有公开题
+    const importedOnlyActions = planProblemTransfer({
+        sourceDomainId: 'system',
+        targetDomainId: 'c_2026_1',
+        selectedProblems: [
+            { docId: 10, pid: 'P10', title: '已有公开引用', hidden: false },
+            { docId: 11, pid: 'P11', title: '新引入题', hidden: false },
+        ],
+        existingTargetProblems: [
+            { docId: 300, pid: 'C10', title: '已有公开引用', hidden: false, reference: { domainId: 'system', pid: 10 } },
+        ],
+        hideProblems: true,
+        hideImportedOnly: true,
+    });
+    assert.equal(importedOnlyActions[0].action, 'reuse_existing_copy');
+    if (importedOnlyActions[0].action === 'reuse_existing_copy') {
+        assert.equal(importedOnlyActions[0].shouldHide, false);
+    }
+    assert.equal(importedOnlyActions[1].action, 'copy_from_origin');
+    if (importedOnlyActions[1].action === 'copy_from_origin') {
+        assert.equal(importedOnlyActions[1].hidden, true);
+    }
 });

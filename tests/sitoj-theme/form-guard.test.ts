@@ -365,12 +365,16 @@ test('frontend guard integration stays dependency-free and follows accessibility
     assert.ok(cssSrc.includes(':user-invalid'));
     assert.ok(cssSrc.includes('.sitoj-visually-hidden'));
 
+    const toolsSrc = readFileSync(resolve(repoRoot, 'src/sitoj-theme/frontend/tools.ts'), 'utf-8');
+
     assert.ok(rosterTpl.includes('data-sitoj-submit="native"'));
+    assert.ok(rosterTpl.includes('data-sj-tool="roster-sync"'));
     assert.ok(!rosterTpl.includes('sitoj-form-summary'), '花名册页应彻底移除旧的顶部大红框');
-    assert.ok(rosterTpl.includes('sitoj-field-shake'));
     assert.ok(gradeTpl.includes('data-sitoj-submit="native"'));
+    assert.ok(gradeTpl.includes('data-sj-tool="grade-export"'));
     assert.ok(!gradeTpl.includes('sitoj-form-summary'), '成绩导出页应彻底移除旧的顶部大红框');
     assert.ok(gradeTpl.includes('sitoj-grade-table-wrap'));
-    assert.ok(gradeTpl.includes('sitoj-field-shake'));
     assert.ok(gradeTpl.includes('sitoj-selected-count'));
+    assert.ok(toolsSrc.includes('triggerShake'), '模块化教务工具脚本应复用 sitoj-form-guard 的 triggerShake 反馈');
+    assert.ok(toolsSrc.includes('sitoj-field-shake'), '模块化教务工具脚本应清理 sitoj-field-shake 状态');
 });

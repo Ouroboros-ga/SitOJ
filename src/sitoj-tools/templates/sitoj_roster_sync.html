@@ -1,359 +1,147 @@
 {% extends "domain_base.html" %}
 {% block domain_content %}
-<div class="section">
-  <div class="section__header">
-    <h1 class="section__title">{{ _('sitoj_roster_sync') }}</h1>
-  </div>
-  <div class="section__body">
-    <p class="sitoj-page-lead">{{ _('sitoj_roster_sync_desc') }}</p>
-    <details class="sitoj-meta-note sitoj-mb-md">
-      <summary>查看导入格式</summary>
-      <p>必填学号和姓名。可选填分组、团队内显示名和初始密码。无表头时请按此顺序填写。</p>
-      <pre class="sitoj-code">学号,姓名,分组,团队内显示名,初始密码
-20260001,张三,1 班,,
-20260002,李四,竞赛组,A12-图灵打字机,</pre>
-      <p>也支持英文表头 <code>studentId,name,group,displayName,password</code>。</p>
-    </details>
-
-    {% if errorMessage %}
-    <div class="sitoj-callout sitoj-callout--error sitoj-mb-md" role="alert">
-      <div class="sitoj-callout__content">{{ errorMessage }}</div>
+<div class="sj sj-stack sj-tool-page" data-sj-tool="roster-sync">
+  <header class="sj-line sj-heading">
+    <div>
+      <h1>{{ _('sitoj_roster_sync') }}</h1>
+      <span>{{ domain.name }} · {{ _('sitoj_roster_sync_desc') }}</span>
     </div>
-    {% endif %}
+    <div class="sj-line">
+      <a href="{{ templateUrl or '?template=1' }}" class="sj-btn" id="sitoj-download-template" download="sitoj-roster-template.csv">下载标准 CSV 模板</a>
+    </div>
+  </header>
 
-    {% if result %}
-    <div class="sitoj-receipt" role="status">
-      <div class="sitoj-receipt__head">
-        <strong class="sitoj-receipt__title">花名册同步完成</strong>
-        <div class="sitoj-summary-pills">
-          <span class="sitoj-badge sitoj-badge--primary">新建账号 {{ result.created }} 人</span>
-          <span class="sitoj-badge sitoj-badge--success">同步已有账号 {{ result.syncedExisting }} 人</span>
+  {% if errorMessage %}
+    <div class="sj-alert sj-alert--error" role="alert">{{ errorMessage }}</div>
+  {% endif %}
+
+  {% if result %}
+    <section class="sj-card sj-stack sj-receipt" role="status">
+      <div class="sj-line">
+        <h2>花名册同步完成</h2>
+        <div class="sj-tag-group">
+          <span class="sj-tag">新建账号 {{ result.created }} 人</span>
+          <span class="sj-tag sj-tag--ok">同步已有账号 {{ result.syncedExisting }} 人</span>
           {% if result.updatedGroups.length %}
-          <span class="sitoj-badge sitoj-badge--neutral">分组：{{ result.updatedGroups.join(', ') }}</span>
+            <span class="sj-tag sj-tag--muted">分组：{{ result.updatedGroups.join('、') }}</span>
           {% endif %}
         </div>
       </div>
       {% if result.createdCredentials.length %}
-      <div class="sitoj-receipt__actions">
-        <button type="button" id="sitoj-download-creds" class="sitoj-btn sitoj-btn--primary">下载新账号和初始密码</button>
-      </div>
-      <textarea id="sitoj-creds-csv" class="sitoj-hidden">{{ result.createdCredentialsCsv }}</textarea>
-      {% endif %}
-    </div>
-    {% endif %}
-
-    <div id="sitoj-dropzone" class="sitoj-dropzone" role="button" tabindex="0">
-      <div><strong>拖入 CSV 文件</strong>，或选择文件</div>
-      <div class="sitoj-dropzone__hint" id="sitoj-file-hint">支持 UTF-8 编码的 .csv 和 .txt 文件，也可在下方粘贴表格。</div>
-      <input type="file" id="sitoj-csv-file" accept=".csv,.txt,text/csv,text/plain" class="sitoj-hidden">
-    </div>
-
-    <form method="post" id="sitoj-roster-form" data-sitoj-submit="native">
-      <div class="row">
-        <div class="columns">
-          <label for="sitoj-csv-input">花名册内容<span aria-hidden="true" style="color: #c62828;"> *</span>
-            <textarea name="csv" id="sitoj-csv-input" rows="{{ 4 if plan else 7 }}" class="textbox" spellcheck="false" required aria-invalid="false" placeholder="学号,姓名,分组&#10;20260001,张三,1 班">{{ csv }}</textarea>
-          </label>
-          <div id="sitoj-csv-error" class="sitoj-field-error" hidden></div>
+        <div class="sj-line">
+          <span class="sj-note">已生成新账号与初始密码清单（UTF-8 BOM，可直接用 Excel 打开）。</span>
+          <button type="button" id="sitoj-download-creds" class="sj-btn primary">下载新账号和初始密码</button>
         </div>
-      </div>
-      {% if canCreateSystemUser %}<div class="row" style="margin-top: 10px;">
-        <div class="medium-6 columns">
-          <label for="sitoj-default-password">新账号默认初始密码（可选）
-            <input type="password" autocomplete="new-password" id="sitoj-default-password" name="defaultPassword" value="{{ defaultPassword }}" class="textbox" minlength="6" aria-invalid="false" placeholder="至少 6 位，留空自动随机生成">
-          </label>
-          <div id="sitoj-pwd-error" class="sitoj-field-error" hidden></div>
-        </div>
-      </div>
+        <textarea id="sitoj-creds-csv" hidden>{{ result.createdCredentialsCsv }}</textarea>
       {% endif %}
-      <div class="sitoj-action-row">
-        <button type="submit" name="action" value="preview" class="sitoj-btn sitoj-btn--primary">预览花名册</button>
-        {% if plan and plan.canExecute %}
-        <button type="submit" name="action" value="execute" class="sitoj-btn sitoj-btn--success">确认同步</button>
-        {% endif %}
+    </section>
+  {% endif %}
+
+  <section class="sj-card sj-stack">
+    <details class="sj-disclosure">
+      <summary>查看导入格式与字段说明</summary>
+      <div class="sj-disclosure__body">
+        <p class="sj-note">必填学号和姓名；可选填分组、团队内显示名和初始密码。无表头时请按此顺序填写，也支持英文表头 <code>studentId,name,group,displayName,password</code>。</p>
+        <pre class="sj-code-block">学号,姓名,分组,团队内显示名,初始密码
+20260001,张三,1 班,,
+20260002,李四,竞赛组,A12-图灵打字机,</pre>
+      </div>
+    </details>
+
+    <div id="sitoj-dropzone" class="sj-dropzone" role="button" tabindex="0">
+      <div><strong>拖入 CSV 文件</strong>，或点击选择文件</div>
+      <div class="sj-note" id="sitoj-file-hint">支持 UTF-8 编码的 .csv 和 .txt 文件，也可在下方直接粘贴表格内容。</div>
+      <input type="file" id="sitoj-csv-file" accept=".csv,.txt,text/csv,text/plain" hidden>
+    </div>
+
+    <form method="post" id="sitoj-roster-form" class="sj-rules" data-sitoj-submit="native" data-sitoj-guard="off" novalidate>
+      <label for="sitoj-csv-input">花名册内容
+        <textarea name="csv" id="sitoj-csv-input" rows="{{ 5 if plan else 7 }}" spellcheck="false" required aria-invalid="false" placeholder="学号,姓名,分组&#10;20260001,张三,1 班">{{ csv }}</textarea>
+      </label>
+      <div id="sitoj-csv-error" class="sj-feedback" hidden role="alert"></div>
+
+      {% if canCreateSystemUser %}
+      <div class="sj-fields">
+        <label for="sitoj-default-password">新账号默认初始密码（可选）
+          <input type="password" autocomplete="new-password" id="sitoj-default-password" name="defaultPassword" value="{{ defaultPassword }}" minlength="6" aria-invalid="false" placeholder="至少 6 位，留空自动随机生成">
+        </label>
+      </div>
+      <div id="sitoj-pwd-error" class="sj-feedback" hidden role="alert"></div>
+      {% endif %}
+
+      <div class="sj-line sj-tool-actions">
+        <div class="sj-line">
+          <button type="submit" name="action" value="preview" class="sj-btn primary">预览花名册</button>
+          {% if plan and plan.canExecute %}
+            <button type="submit" name="action" value="execute" class="sj-btn sj-btn--ok">确认同步</button>
+          {% endif %}
+        </div>
         {% if not canCreateSystemUser %}
-        <span class="sitoj-field-hint" style="margin: 0;">可同步已有账号。新账号请联系系统管理员创建。</span>
+          <span class="sj-note">当前账号可同步已有账号；如需批量新建系统账号，请联系系统管理员。</span>
         {% endif %}
-        <span class="sitoj-field-hint" id="sitoj-refresh-preview" role="status" hidden>内容已修改，请重新预览花名册。</span>
+        <span class="sj-note sj-warm" id="sitoj-refresh-preview" role="status" hidden>内容已修改，请重新预览花名册。</span>
       </div>
     </form>
-  </div>
+  </section>
+
+  {% if plan %}
+    <section class="sj-card sj-stack" id="sitoj-roster-preview">
+      <div class="sj-line">
+        <h2>预览结果（总计 {{ plan.summary.total }} 行）</h2>
+        <div class="sj-tag-group">
+          <span class="sj-tag">新建 {{ plan.summary.toCreate }}</span>
+          <span class="sj-tag sj-tag--ok">已有账号 {{ plan.summary.toSyncExisting }}</span>
+          {% if plan.summary.blockedPermission %}<span class="sj-tag sj-tag--warn">权限不足 {{ plan.summary.blockedPermission }}</span>{% endif %}
+          {% if plan.summary.errors %}<span class="sj-tag sj-tag--err">错误 {{ plan.summary.errors }}</span>{% endif %}
+        </div>
+      </div>
+      <div class="sj-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>行号</th>
+              <th>学号</th>
+              <th>姓名</th>
+              <th>分组</th>
+              <th>团队内显示名</th>
+              <th>动作</th>
+              <th>说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in plan.items %}
+            <tr>
+              <td>{{ item.line }}</td>
+              <td><code>{{ item.studentId }}</code></td>
+              <td>{{ item.name }}</td>
+              <td>{{ item.group or '—' }}</td>
+              <td>{{ item.targetDisplayName or '—' }}</td>
+              <td>
+                {% if item.action == 'create_and_sync' %}
+                  <span class="sj-tag">新建账号并加入</span>
+                {% elif item.action == 'sync_existing' %}
+                  <span class="sj-tag sj-tag--ok">同步已有账号</span>
+                {% elif item.action == 'blocked_permission' %}
+                  <span class="sj-tag sj-tag--warn">权限不足</span>
+                {% else %}
+                  <span class="sj-tag sj-tag--err">错误</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if item.reason %}
+                  {{ item.reason }}
+                {% elif item.action == 'sync_existing' %}
+                  匹配用户：{{ item.existingUname }}{% if item.backfillStudentId %}（将自动补写学号）{% endif %}
+                {% else %}
+                  将创建用户名 {{ item.studentId }}（{{ item.email }}）
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
 </div>
-
-{% if plan %}
-<div class="section" id="sitoj-roster-preview">
-  <div class="section__header" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;">
-    <h2 class="section__title">预览结果（总计 {{ plan.summary.total }} 行）</h2>
-    <div class="sitoj-summary-pills">
-      <span class="sitoj-badge sitoj-badge--primary">新建 {{ plan.summary.toCreate }}</span>
-      <span class="sitoj-badge sitoj-badge--success">已有账号 {{ plan.summary.toSyncExisting }}</span>
-      <span class="sitoj-badge sitoj-badge--warning">权限不足 {{ plan.summary.blockedPermission }}</span>
-      <span class="sitoj-badge sitoj-badge--error">错误 {{ plan.summary.errors }}</span>
-    </div>
-  </div>
-  <div class="section__body no-padding">
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>行号</th>
-          <th>学号</th>
-          <th>姓名</th>
-          <th>分组</th>
-          <th>团队内显示名</th>
-          <th>动作</th>
-          <th>说明</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for item in plan.items %}
-        <tr>
-          <td>{{ item.line }}</td>
-          <td><code class="sitoj-code">{{ item.studentId }}</code></td>
-          <td>{{ item.name }}</td>
-          <td>{{ item.group }}</td>
-          <td>{{ item.targetDisplayName }}</td>
-          <td>
-            {% if item.action == 'create_and_sync' %}
-              <span class="sitoj-badge sitoj-badge--primary">新建账号并加入团队</span>
-            {% elif item.action == 'sync_existing' %}
-              <span class="sitoj-badge sitoj-badge--success">同步已有账号</span>
-            {% elif item.action == 'blocked_permission' %}
-              <span class="sitoj-badge sitoj-badge--warning">权限不足</span>
-            {% else %}
-              <span class="sitoj-badge sitoj-badge--error">错误</span>
-            {% endif %}
-          </td>
-          <td>
-            {% if item.reason %}
-              {{ item.reason }}
-            {% elif item.action == 'sync_existing' %}
-              匹配用户：{{ item.existingUname }}{% if item.backfillStudentId %}（将自动补写学号）{% endif %}
-            {% else %}
-              将创建用户名 {{ item.studentId }}（{{ item.email }}）
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endif %}
-
-<script>
-(function () {
-  var form = document.getElementById('sitoj-roster-form');
-  var dropzone = document.getElementById('sitoj-dropzone');
-  var fileInput = document.getElementById('sitoj-csv-file');
-  var textarea = document.getElementById('sitoj-csv-input');
-  var pwdInput = document.getElementById('sitoj-default-password');
-  var hint = document.getElementById('sitoj-file-hint');
-  var csvError = document.getElementById('sitoj-csv-error');
-  var pwdError = document.getElementById('sitoj-pwd-error');
-  var csvTouched = false;
-  var pwdTouched = false;
-  var isSubmitting = false;
-  var preview = document.getElementById('sitoj-roster-preview');
-  var execute = form && form.querySelector('button[value=execute]');
-  function invalidatePreview() {
-    if (!preview) return;
-    preview.hidden = true;
-    if (execute) execute.disabled = true;
-    document.getElementById('sitoj-refresh-preview').hidden = false;
-  }
-  if (form) form.addEventListener('input', invalidatePreview);
-
-  function shakeEl(el) {
-    if (!el) return;
-    if (window.SitOjFormGuard && typeof window.SitOjFormGuard.triggerShake === 'function') {
-      window.SitOjFormGuard.triggerShake(el);
-      return;
-    }
-    el.classList.remove('sitoj-field-shake');
-    void el.offsetWidth;
-    el.classList.add('sitoj-field-shake');
-    window.setTimeout(function () { el.classList.remove('sitoj-field-shake'); }, 450);
-  }
-
-  function renderErrorContent(errEl, msg) {
-    errEl.innerHTML = '<svg class="sitoj-field-error__icon" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">'
-      + '<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"></circle>'
-      + '<path d="M8 4.6v4.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>'
-      + '<circle cx="8" cy="11.2" r="0.85" fill="currentColor"></circle></svg>';
-    var span = document.createElement('span');
-    span.textContent = msg;
-    errEl.appendChild(span);
-  }
-
-  function setFieldError(input, errEl, msg, shouldShake) {
-    if (!input || !errEl) return;
-    if (msg) {
-      input.setAttribute('aria-invalid', 'true');
-      input.classList.add('sitoj-field-invalid');
-      input.setAttribute('aria-describedby', errEl.id);
-      renderErrorContent(errEl, msg);
-      errEl.hidden = false;
-      if (shouldShake) shakeEl(input);
-    } else {
-      input.setAttribute('aria-invalid', 'false');
-      input.classList.remove('sitoj-field-invalid', 'sitoj-field-shake');
-      input.removeAttribute('aria-describedby');
-      errEl.innerHTML = '';
-      errEl.hidden = true;
-    }
-  }
-
-  function hasUnclosedQuote(text) {
-    var inQuotes = false;
-    for (var i = 0; i < text.length; i += 1) {
-      if (text[i] === '"') {
-        if (inQuotes && text[i + 1] === '"') {
-          i += 1;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      }
-    }
-    return inQuotes;
-  }
-
-  function countNonEmptyLines(text) {
-    var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-    var count = 0;
-    for (var i = 0; i < lines.length; i += 1) {
-      if (lines[i].trim().length > 0) count += 1;
-    }
-    return count;
-  }
-
-  function validateCsv() {
-    var val = (textarea && textarea.value ? textarea.value : '').replace(/^\uFEFF/, '');
-    if (!val.trim()) return '请先拖拽 CSV 文件或在文本框中粘贴花名册内容。';
-    if (hasUnclosedQuote(val)) return 'CSV 内容存在未闭合的双引号，请检查后重试。';
-    return '';
-  }
-
-  function validatePassword() {
-    var val = pwdInput && pwdInput.value ? pwdInput.value.trim() : '';
-    if (val && val.length < 6) return '初始密码至少需要 6 位，留空可自动生成。';
-    return '';
-  }
-
-  function loadFile(file) {
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function (ev) {
-      var text = typeof ev.target.result === 'string' ? ev.target.result : '';
-      if (!text.trim()) {
-        if (hint) hint.textContent = '所选文件为空，请重新选择有效的 UTF-8 CSV 文件。';
-        setFieldError(textarea, csvError, '所选文件内容为空。', true);
-        return;
-      }
-      invalidatePreview();
-      textarea.value = text;
-      csvTouched = true;
-      var msg = validateCsv();
-      setFieldError(textarea, csvError, msg, Boolean(msg));
-      if (!msg && hint) {
-        hint.textContent = '已加载文件：' + file.name + '（共 ' + countNonEmptyLines(text) + ' 行非空数据，请点击“预览花名册”检查）';
-      }
-    };
-    reader.readAsText(file, 'UTF-8');
-  }
-
-  if (textarea) {
-    textarea.addEventListener('blur', function () {
-      csvTouched = true;
-      setFieldError(textarea, csvError, validateCsv(), false);
-    });
-    textarea.addEventListener('input', function () {
-      if (csvTouched && textarea.getAttribute('aria-invalid') === 'true') {
-        setFieldError(textarea, csvError, validateCsv(), false);
-      }
-    });
-  }
-
-  if (pwdInput) {
-    pwdInput.addEventListener('blur', function () {
-      pwdTouched = true;
-      setFieldError(pwdInput, pwdError, validatePassword(), false);
-    });
-    pwdInput.addEventListener('input', function () {
-      if (pwdTouched && pwdInput.getAttribute('aria-invalid') === 'true') {
-        setFieldError(pwdInput, pwdError, validatePassword(), false);
-      }
-    });
-  }
-
-  if (form) {
-    form.addEventListener('submit', function (ev) {
-      if (isSubmitting) {
-        ev.preventDefault();
-        return;
-      }
-      csvTouched = true;
-      pwdTouched = true;
-      var cMsg = validateCsv();
-      var pMsg = validatePassword();
-      setFieldError(textarea, csvError, cMsg, Boolean(cMsg));
-      setFieldError(pwdInput, pwdError, pMsg, Boolean(pMsg));
-
-      if (cMsg || pMsg) {
-        ev.preventDefault();
-        if (cMsg && textarea) textarea.focus();
-        else if (pMsg && pwdInput) pwdInput.focus();
-        return;
-      }
-
-      isSubmitting = true;
-    });
-  }
-
-  if (dropzone && fileInput) {
-    dropzone.addEventListener('click', function (ev) {
-      if (ev.target !== fileInput) fileInput.click();
-    });
-    dropzone.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Enter' && ev.key !== ' ') return;
-      ev.preventDefault();
-      fileInput.click();
-    });
-    dropzone.addEventListener('dragover', function (ev) {
-      ev.preventDefault();
-      dropzone.classList.add('is-dragover');
-    });
-    dropzone.addEventListener('dragleave', function () {
-      dropzone.classList.remove('is-dragover');
-    });
-    dropzone.addEventListener('drop', function (ev) {
-      ev.preventDefault();
-      dropzone.classList.remove('is-dragover');
-      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
-        loadFile(ev.dataTransfer.files[0]);
-      }
-    });
-    fileInput.addEventListener('change', function () {
-      if (fileInput.files && fileInput.files.length > 0) {
-        loadFile(fileInput.files[0]);
-      }
-    });
-  }
-
-  var downloadBtn = document.getElementById('sitoj-download-creds');
-  var credsArea = document.getElementById('sitoj-creds-csv');
-  if (downloadBtn && credsArea) {
-    downloadBtn.addEventListener('click', function () {
-      var blob = new Blob([credsArea.value], { type: 'text/csv;charset=utf-8;' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = 'sitoj-created-accounts.csv';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    });
-  }
-})();
-</script>
 {% endblock %}

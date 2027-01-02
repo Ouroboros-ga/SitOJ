@@ -2,6 +2,7 @@ import { staffTools } from './staff';
 import { memberTools } from './members';
 import { siteSearch } from './search';
 import { rateLimitHint } from './form-rules';
+import { initTools } from './tools';
 
 /** Keep permission-sensitive rendering on the server. Only enhance local controls here. */
 export function initFrame() {
@@ -11,6 +12,7 @@ export function initFrame() {
     staffTools();
     memberTools();
     siteSearch();
+    initTools();
     const hamburger = node.querySelector<HTMLButtonElement>('.header__hamburger');
     if (hamburger) {
         const root = document.documentElement;

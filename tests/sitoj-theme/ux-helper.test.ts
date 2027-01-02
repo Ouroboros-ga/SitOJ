@@ -109,15 +109,13 @@ test('UX helper integration, CSS tokens, and all four sitoj-tools templates meet
 
     assert.ok(!uxSrc.includes("from 'vj/"));
     assert.ok(uxSrc.includes('enhanceDomainCreatePage'));
-    assert.ok(uxSrc.includes('enhanceDomainDashboardPage'));
+    assert.ok(!uxSrc.includes('enhanceDomainDashboardPage'), '应移除 domain_dashboard 重复的旧版 4 步引导卡');
     assert.ok(uxSrc.includes('enhanceTrainingDetailPage'));
     assert.ok(uxSrc.includes('enhanceEventCreateOrEditPage'));
     assert.ok(uxSrc.includes('enhanceTrainingEditPage'));
-    assert.ok(uxSrc.includes('sitoj_workflow_collapsed'));
 
     assert.ok(cssSrc.includes(':has(input:checked)'));
     assert.ok(cssSrc.includes('@supports not selector(:has(*))'));
-    assert.ok(cssSrc.includes('.sitoj-workflow-card'));
     assert.ok(cssSrc.includes('.sitoj-preset-card'));
     assert.ok(cssSrc.includes('.sitoj-segmented'));
     assert.ok(cssSrc.includes('.sitoj-dag-helper'));
@@ -135,14 +133,20 @@ test('UX helper integration, CSS tokens, and all four sitoj-tools templates meet
         assert.ok(!tpl.includes('onchange="this.form.submit()"'), `${name} 不应使用 onchange 自动提交`);
         assert.ok(!tpl.includes('#fdf2f2'), `${name} 不应包含硬编码浅色错误背景 #fdf2f2`);
         assert.ok(!tpl.includes('#f1f8e9'), `${name} 不应包含硬编码浅色成功背景 #f1f8e9`);
+        assert.ok(!tpl.includes('<script'), `${name} 不应保留内联 ES5 <script>`);
+        assert.ok(!tpl.includes('sitoj-btn'), `${name} 应全面迁移至 sj-btn，不得残留旧 sitoj-btn`);
+        assert.ok(!tpl.includes('class="section"'), `${name} 应全面迁移至 sj-card，不得残留旧 .section`);
+        assert.ok(tpl.includes('data-sj-tool='), `${name} 应通过语义 data-sj-tool 挂载模块化 TS`);
     }
 
     const wizardTpl = readFileSync(resolve(repoRoot, 'src/sitoj-tools/templates/sitoj_team_wizard.html'), 'utf-8');
     assert.ok(wizardTpl.includes('sitoj-gen-team-id'), '团队向导应包含随机生成建议 ID 按钮');
-    assert.ok(wizardTpl.includes('sitoj-copy-share-btn'), '团队向导应包含一键复制通知文案按钮');
+    assert.ok(wizardTpl.includes('sitoj-copy-share-btn'), '团队向导应包含复制通知文案按钮');
     assert.ok(wizardTpl.includes('sitoj-config-preview'), '团队向导应包含实时配置摘要条');
 
     const bridgeTpl = readFileSync(resolve(repoRoot, 'src/sitoj-tools/templates/sitoj_training_bridge.html'), 'utf-8');
     assert.ok(bridgeTpl.includes('chapterGroups'), '题单桥接页应支持按章节分组展示');
-    assert.ok(bridgeTpl.includes('sitoj-bridge-native-btn'), '题单桥接页应包含带入原生高级表单按钮');
+    assert.ok(bridgeTpl.includes('sitoj-bridge-native-btn'), '题单桥接页应包含进入三步发布向导按钮');
+    assert.ok(bridgeTpl.includes('type="datetime-local"'), '题单桥接页应使用 datetime-local 选择器');
+    assert.ok(!bridgeTpl.includes('placeholder="YYYY-MM-DD"'), '题单桥接页不得再要求手填 YYYY-MM-DD 文本');
 });

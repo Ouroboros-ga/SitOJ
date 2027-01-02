@@ -1,5 +1,6 @@
 export type TargetEventType = 'contest' | 'homework';
 export type ContestRule = 'acm' | 'oi' | 'ioi' | 'ledo' | 'strictioi';
+export type BridgeHideScope = 'imported_only' | 'all' | 'none';
 
 export interface TrainingNodeLike {
     _id?: number;
@@ -70,12 +71,23 @@ export interface BridgeFormInput {
     rule?: string;
     title?: string;
     content?: string;
+    beginAt?: string;
     beginAtDate?: string;
     beginAtTime?: string;
     durationHours?: string | number;
+    endAt?: string;
     endAtDate?: string;
     endAtTime?: string;
     hideProblems?: boolean;
+    hideScope?: string;
+    autoHide?: boolean;
+    assign?: string | string[];
+    extensionDays?: string | number;
+    penaltyFraction?: string | number;
+    lockMinutes?: string | number;
+    allowPrint?: boolean;
+    allowViewCode?: boolean;
+    allowTeam?: boolean;
 }
 
 export interface ValidatedBridgeForm {
@@ -92,11 +104,28 @@ export interface ValidatedBridgeForm {
     endAtDate: string;
     endAtTime: string;
     hideProblems: boolean;
+    hideScope: BridgeHideScope;
+    autoHide: boolean;
+    assign: string[];
+    extensionDays: number;
+    penaltyFraction: number;
+    lockMinutes: number | null;
+    allowPrint: boolean;
+    allowViewCode: boolean;
+    allowTeam: boolean;
 }
 
 const VALID_CONTEST_RULES: ContestRule[] = ['acm', 'oi', 'ioi', 'ledo', 'strictioi'];
 const DATE_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
 const TIME_RE = /^(\d{1,2}):(\d{2})$/;
+const DATETIME_LOCAL_RE = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?$/;
+
+export function splitDateTimeLocal(raw?: string): { date: string; time: string } | null {
+    if (!raw || typeof raw !== 'string') return null;
+    const m = DATETIME_LOCAL_RE.exec(raw.trim());
+    if (!m) return null;
+    return { date: m[1], time: m[2] };
+}
 
 export function extractTrainingProblemEntries(
     dag: TrainingNodeLike[] | undefined,
@@ -136,6 +165,7 @@ export function planProblemTransfer(options: {
     selectedProblems: ProblemSummary[];
     existingTargetProblems: ProblemSummary[];
     hideProblems: boolean;
+    hideImportedOnly?: boolean;
 }): TransferAction[] {
     const {
         sourceDomainId,
@@ -143,8 +173,10 @@ export function planProblemTransfer(options: {
         selectedProblems,
         existingTargetProblems,
         hideProblems,
+        hideImportedOnly = false,
     } = options;
 
+    const hideExisting = hideProblems && !hideImportedOnly;
     const srcLower = sourceDomainId.toLowerCase();
     const tgtLower = targetDomainId.toLowerCase();
     const sameDomain = srcLower === tgtLower;
@@ -170,7 +202,7 @@ export function planProblemTransfer(options: {
                 title: p.title,
                 targetDocId: p.docId,
                 targetDisplayPid: sourceDisplayPid,
-                shouldHide: hideProblems && !p.hidden,
+                shouldHide: hideExisting && !p.hidden,
                 alreadyHidden: Boolean(p.hidden),
             });
             continue;
@@ -193,7 +225,7 @@ export function planProblemTransfer(options: {
                 originDocId,
                 targetDocId: existingCopy.docId,
                 targetDisplayPid: existingCopy.pid || String(existingCopy.docId),
-                shouldHide: hideProblems && !existingCopy.hidden,
+                shouldHide: hideExisting && !existingCopy.hidden,
                 alreadyHidden: Boolean(existingCopy.hidden),
             });
         } else {
@@ -304,16 +336,22 @@ export function validateBridgeForm(
         : '本次作业题目来自题单，请按时独立完成。';
     const content = (input.content ?? '').trim() || defaultContent;
 
-    const beginAtDate = (input.beginAtDate ?? '').trim();
-    const beginAtTime = (input.beginAtTime ?? '').trim();
+    // 兼容 datetime-local（beginAt / endAt）以及旧版分离字段（beginAtDate / beginAtTime）
+    const splitBegin = splitDateTimeLocal(input.beginAt);
+    const beginAtDate = splitBegin ? splitBegin.date : (input.beginAtDate ?? '').trim();
+    const beginAtTime = splitBegin ? splitBegin.time : (input.beginAtTime ?? '').trim();
     const beginMs = toComparableMs(beginAtDate, beginAtTime);
     if (beginMs === null) {
-        return { ok: false, error: '请填写有效的开始日期（YYYY-MM-DD）与时间（HH:MM）。' };
+        return { ok: false, error: '请填写有效的开始时间。' };
     }
 
     let durationHours = 2;
-    let endAtDate = (input.endAtDate ?? '').trim();
-    let endAtTime = (input.endAtTime ?? '').trim();
+    const splitEnd = splitDateTimeLocal(input.endAt);
+    let endAtDate = splitEnd ? splitEnd.date : (input.endAtDate ?? '').trim();
+    let endAtTime = splitEnd ? splitEnd.time : (input.endAtTime ?? '').trim();
+    let extensionDays = 0;
+    let penaltyFraction = 1;
+    let lockMinutes: number | null = null;
 
     if (targetType === 'contest') {
         const parsedDur = Number(input.durationHours);
@@ -323,15 +361,58 @@ export function validateBridgeForm(
         durationHours = parsedDur;
         endAtDate = '';
         endAtTime = '';
+
+        const rawLock = input.lockMinutes !== undefined && input.lockMinutes !== null
+            ? String(input.lockMinutes).trim()
+            : '';
+        if (rawLock !== '') {
+            const parsedLock = Number(rawLock);
+            if (!Number.isInteger(parsedLock) || parsedLock < 0 || parsedLock >= durationHours * 60) {
+                return { ok: false, error: '封榜时长须为小于比赛时长的非负整数分钟。' };
+            }
+            lockMinutes = parsedLock > 0 ? parsedLock : null;
+        }
     } else {
         const endMs = toComparableMs(endAtDate, endAtTime);
         if (endMs === null) {
-            return { ok: false, error: '请填写有效的作业截止日期（YYYY-MM-DD）与时间（HH:MM）。' };
+            return { ok: false, error: '请填写有效的作业截止时间。' };
         }
         if (endMs <= beginMs) {
             return { ok: false, error: '截止时间须晚于开始时间。' };
         }
+
+        const rawExt = input.extensionDays !== undefined && input.extensionDays !== null && String(input.extensionDays).trim() !== ''
+            ? Number(input.extensionDays)
+            : 0;
+        if (!Number.isInteger(rawExt) || rawExt < 0 || rawExt > 365) {
+            return { ok: false, error: '补交天数须为 0~365 之间的整数。' };
+        }
+        extensionDays = rawExt;
+
+        const rawFrac = input.penaltyFraction !== undefined && input.penaltyFraction !== null && String(input.penaltyFraction).trim() !== ''
+            ? Number(input.penaltyFraction)
+            : 1;
+        if (!Number.isFinite(rawFrac) || rawFrac < 0 || rawFrac > 1) {
+            return { ok: false, error: '补交计分系数须在 0 到 1 之间。' };
+        }
+        penaltyFraction = rawFrac;
     }
+
+    const rawAssign = Array.isArray(input.assign)
+        ? input.assign.map((s) => String(s).trim()).filter(Boolean)
+        : typeof input.assign === 'string'
+            ? input.assign.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
+            : [];
+    const assign = Array.from(new Set(rawAssign));
+
+    let hideScope: BridgeHideScope;
+    if (input.hideScope === 'imported_only' || input.hideScope === 'all' || input.hideScope === 'none') {
+        hideScope = input.hideScope;
+    } else {
+        hideScope = input.hideProblems === false ? 'none' : 'all';
+    }
+    const hideProblems = hideScope !== 'none';
+    const autoHide = input.autoHide !== undefined ? Boolean(input.autoHide) : hideProblems;
 
     return {
         ok: true,
@@ -348,7 +429,16 @@ export function validateBridgeForm(
             durationHours,
             endAtDate,
             endAtTime,
-            hideProblems: input.hideProblems !== false,
+            hideProblems,
+            hideScope,
+            autoHide,
+            assign,
+            extensionDays,
+            penaltyFraction,
+            lockMinutes,
+            allowPrint: Boolean(input.allowPrint),
+            allowViewCode: input.allowViewCode !== false,
+            allowTeam: Boolean(input.allowTeam),
         },
     };
 }

@@ -150,6 +150,20 @@ function detectHeaderMapping(firstRow: string[]): Record<number, RosterFieldKey>
 }
 
 /**
+ * 生成标准花名册 CSV 模板（含 UTF-8 BOM 防 Excel 中文乱码、标准中文表头与示例行）。
+ */
+export function buildRosterTemplateCsv(): string {
+    return serializeCsv(
+        ['学号', '姓名', '分组', '团队内显示名', '初始密码'],
+        [
+            ['20260001', '张三', '1 班', '', ''],
+            ['20260002', '李四', '竞赛组', 'A12-图灵打字机', ''],
+        ],
+        { bom: true },
+    );
+}
+
+/**
  * 生成 10 位不包含易混淆字符（0/O/1/l/I）的随机初始密码。
  */
 export function generateRandomPassword(length = 10): string {
