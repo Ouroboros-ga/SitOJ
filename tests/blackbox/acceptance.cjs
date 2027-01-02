@@ -539,6 +539,41 @@ test('D · 外部选题预览与确认均拒绝不可见副本，获授维护权
     assert.deepEqual((await send('commit', [items[1]])).body.resolvedPids, [hidden]);
 });
 
+async function convertTraining(domainId, targetDomainId, uid, tid, selectedDocIds, targetType, options = {}) {
+    const body = {
+        formMode: 'web', tid: String(tid), selectedDocIds: selectedDocIds.map(String), targetDomainId, targetType,
+        title: '第一周', beginAt: '2030-04-01T08:00', endAt: '2030-04-02T08:00', hideScope: 'none', ...options,
+    };
+    return (await visit('/domain/training-to-contest', { domainId, uid, body })).response.body;
+}
+
+test('D · 题单转换按目标团队权限拦截隐藏副本和隐藏原题，拒绝时不写题目或活动', async () => {
+    const source = 'bridgefrom';
+    const target = 'bridgeto';
+    const { uid, hidden } = await restrictedCourse(source, target);
+    const { ProblemModel: problems, ContestModel: contests } = api;
+    const backRef = await problems.copy(target, 87321, source);
+    await problems.edit(target, 87321, { hidden: true });
+    const tid = await api.TrainingModel.add(source, '入门', '', uid,
+        [{ _id: 1, title: '练习', pids: [1, 2, backRef], requireNids: [] }]);
+    const submit = (ids, type) => convertTraining(source, target, uid, tid, ids, type);
+    const hw = await submit([1, 2], 'homework');
+    const contest = await submit([1, backRef], 'contest');
+    for (const response of [hw, contest]) {
+        assert.equal(response.createdEvent, null);
+        assert.match(response.errorMessage, /无权|权限/);
+        assert.doesNotMatch(JSON.stringify(response), /87321|87322|XARCHIVE/);
+    }
+    assert.equal(await problems.count(target, {}), 2);
+    assert.deepEqual(await contests.getMulti(target).toArray(), []);
+    await problems.edit(target, hidden, { maintainer: [uid] });
+    await problems.edit(target, 87321, { owner: uid });
+    const accepted = await submit([2, backRef], 'homework');
+    assert.ok(accepted.createdEvent, accepted.errorMessage);
+    const [saved] = await contests.getMulti(target).toArray();
+    assert.deepEqual(saved.pids, [hidden, 87321]);
+});
+
 test('D · 无脚本题单转换直接发布作业，再转比赛复用同一引用，取消公开和互看均生效', async t => {
     const { DomainModel: teams, ProblemModel: problems, TrainingModel: training, ContestModel: contests } = api;
     const path = '/domain/training-to-contest';
