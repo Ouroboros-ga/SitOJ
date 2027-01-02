@@ -930,7 +930,7 @@ class TrainingBridgeHandler extends Handler {
                 ));
                 const refDocs = await ProblemModel.getMulti(data.targetDomainId, {
                     'reference.domainId': { $in: originDomainIds },
-                } as any).toArray();
+                } as any, ['docId', 'pid', 'title', 'hidden', 'reference']).toArray();
                 const directOriginIds = selectedProblems
                     .filter((p) => (p.reference?.domainId ?? domainId).toLowerCase() === data.targetDomainId.toLowerCase())
                     .map((p) => p.reference?.pid ?? p.docId);
