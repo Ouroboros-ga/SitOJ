@@ -562,7 +562,7 @@ test('D · 题单转换按目标团队权限拦截隐藏副本和隐藏原题，
     for (const response of [hw, contest]) {
         assert.equal(response.createdEvent, null);
         assert.match(response.errorMessage, /无权|权限/);
-        assert.doesNotMatch(JSON.stringify(response), /87321|87322|XARCHIVE/);
+        assert.doesNotMatch(JSON.stringify(response), /\b8732[12]\b|XARCHIVE/);
     }
     assert.equal(await problems.count(target, {}), 2);
     assert.deepEqual(await contests.getMulti(target).toArray(), []);
@@ -591,6 +591,7 @@ test('D · 题单中同源引用只引入一次，作业、自动公开列表和
         assert.ok(result.createdEvent, result.errorMessage);
         const saved = await contests.get(target, new api.ObjectId(result.createdEvent.viewUrl.split('/').pop()));
         assert.deepEqual(saved.pids, [2, 1, 3]);
+        assert.deepEqual(result.createdEvent.mappings.map(row => row.targetDisplayPid), ['2', '1', '2', '3', '3']);
         if (type === 'homework') assert.deepEqual(saved.sitojAutoUnhidePids, [2, 1, 3]);
         assert.equal(await problems.count(target, {}), 3);
         assert.equal(await problems.count(target, { hidden: true }), 3);
