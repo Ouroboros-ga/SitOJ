@@ -77,3 +77,12 @@
   .sj .sj-rules input:not([type=checkbox]),.sj .sj-rules select,.sj .sj-rules textarea {font-size:16px}
   .sj-publish .sj-item {gap:4px}
 }
+.sj-authoring .sj-limits {grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.sj-authoring [data-existing] {max-height:380px;overflow:auto}
+.sj-authoring [data-existing] details {padding:8px 0;border-bottom:1px solid var(--sitoj-border);overflow-wrap:anywhere}
+.sj-authoring [data-existing] summary {cursor:pointer}
+.sj-authoring [data-existing] textarea {margin:8px 0}
+.sj-authoring [data-existing] button {margin:6px 8px 0 0}
+.sj-authoring [data-result],.sj-authoring .sj-feedback {white-space:pre-wrap}
+.sj-authoring .sj-rules input[type=file] {width:100%;min-width:0}
+.sj-authoring .sj-rules,.sj-authoring .sj-fields label {min-width:0}

@@ -7,7 +7,7 @@ import { installStylesheet } from './lib/stylesheet';
 import { installSharing, scopeFor } from './lib/sharing';
 import { pageFrame, teaches } from './lib/frame';
 import { installPublishing, publishingPage } from './lib/publishing';
-import { authoringPage, StatementPreviewHandler } from './lib/author';
+import { authoringPage, installAuthorHooks, StatementPreviewHandler } from './lib/author';
 import { readableRecords, recordDetailPage, recordsPage } from './lib/records';
 import { installMemberInlineTools, memberPage } from './lib/members';
 import { installTeamSettings } from './lib/settings';
@@ -207,6 +207,7 @@ export async function apply(ctx: Context) {
     ctx.on('handler/after/ProblemMain#post', invalidateDomain);
 
     ctx.Route('sitoj_teaching', '/teaching', TeachingHandler);
+    installAuthorHooks(ctx);
     ctx.Route('sitoj_preview', '/problem/preview-statement', StatementPreviewHandler);
     ctx.on('problem/list', async (query, h) => {
         const { state, star, keyword, topic, level } = h.request.query;
@@ -320,7 +321,7 @@ export async function apply(ctx: Context) {
             if (page === 'domain_user.html') await memberPage(h);
             if (page === 'home_domain.html') await enhanceHomeDomainPage(h);
             if (page === 'record_main.html' && !h.request.query.fullStatus) await recordsPage(h);
-            if (page === 'problem_edit.html') authoringPage(h);
+            if (page === 'problem_edit.html') await authoringPage(h);
             if (page === 'problem_import.html' && !h.response.body?.type) {
                 h.response.template = 'sitoj_import.html';
                 h.response.body = { page_name: 'sitoj_import' };
