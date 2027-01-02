@@ -143,7 +143,7 @@ export function author(data: Authoring) {
     showFiles(data.existing);
     const addCase = (input = '', output = '', placeholder = false) => {
         const group = element('div', '', 'sj-fields');
-        const id = nextCase([...names, ...Array.from(list.children, el => el.getAttribute('data-id')!)]);
+        const id = nextCase([...names, ...discarded, ...Array.from(list.children, el => el.getAttribute('data-id')!)]);
         group.dataset.id = String(id);
         if (placeholder) group.dataset.placeholder = '1';
         group.oninput = () => { delete group.dataset.placeholder; };
@@ -205,9 +205,10 @@ export function author(data: Authoring) {
     let busy = false;
     let revision = 0;
     form.addEventListener('input', () => revision++);
+    // Capture before a remove handler detaches its row from the form.
     form.addEventListener('click', e => {
         if ((e.target as Element).closest('[data-cases] button,[data-existing] button,[data-add-case],[data-example]')) revision++;
-    });
+    }, { capture: true });
     const post = (url: string, body: FormData | URLSearchParams, hint: string) => {
         body.set('formMode', 'web');
         body.set('sjAuthor', '1');
@@ -268,7 +269,7 @@ export function author(data: Authoring) {
         const version = revision;
         let syncing = false;
         const unchanged = () => {
-            if (version !== revision) throw new Error('保存期间有新修改，请核对文件清单后再次保存。');
+            if (version !== revision || discarded.size) throw new Error('保存期间有新修改，请核对文件清单后再次保存。');
         };
         const actions = [save, verify, assign].filter(Boolean);
         actions.forEach(b => b.disabled = true);

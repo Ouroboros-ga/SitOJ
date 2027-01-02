@@ -36,6 +36,8 @@ test('configuration rollback, partial case writes and in-flight removals survive
     assert.ok(matchesSnapshot(rolledBack, a));
     assert.ok(!matchesSnapshot(a, { ...a, files: [{ ...a.files[0], etag: 'unexpected' }] }));
     const js = read('frontend/author.ts');
+    assert.match(js, /form.addEventListener\('click'[\s\S]*?capture: true/);
+    assert.match(js, /version !== revision \|\| discarded.size/);
     assert.match(js, /await post\(target.files, upload[^\n]+\n\s*saved = updateSnapshot/);
     assert.match(js, /if \(syncing && session.target\)[\s\S]*reconcile\(await plan\(\)\)/);
     assert.match(js, /!matchesSnapshot\(expected, actual\)[\s\S]*post\(target.submit/);
