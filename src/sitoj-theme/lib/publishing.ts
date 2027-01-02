@@ -541,6 +541,7 @@ export class PublishResolveHandler extends Handler {
 
         const externalInputs = multiInputs.filter((i) => i.sourceDomainId.toLowerCase() !== targetDomainId.toLowerCase());
         let existingTargetProblems: ProblemSummary[] = [];
+        const visibleTargetIds = new Set<number>();
         if (externalInputs.length > 0) {
             const originDomainIds = Array.from(new Set(
                 externalInputs.map((i) => i.problem.reference?.domainId ?? i.sourceDomainId),
@@ -552,9 +553,13 @@ export class PublishResolveHandler extends Handler {
                 .filter((i) => (i.problem.reference?.domainId ?? i.sourceDomainId).toLowerCase() === targetDomainId.toLowerCase())
                 .map((i) => i.problem.reference?.pid ?? i.problem.docId);
             const directDocs = directOriginIds.length
-                ? Object.values(await ProblemModel.getList(targetDomainId, directOriginIds, true, false))
+                ? Object.values(await ProblemModel.getList(targetDomainId, directOriginIds, true, false, [...fields], true))
                 : [];
-            existingTargetProblems = [...refDocs, ...directDocs].map((doc) => toProblemSummary(doc));
+            // 保留不可见副本参与匹配，避免把它误判为待新建题目。
+            for (const doc of [...refDocs, ...directDocs]) {
+                existingTargetProblems.push(toProblemSummary(doc));
+                if (ProblemModel.canViewBy(doc, this.user)) visibleTargetIds.add(doc.docId);
+            }
         }
 
         const plan = planMultiSourceImport({
@@ -566,6 +571,11 @@ export class PublishResolveHandler extends Handler {
         });
 
         // 严格权限与跨团队 share 预检查（preview 与 commit 共用同一套红线）
+        if (plan.items.some(({ action }) => action.action === 'reuse_existing_copy' && !visibleTargetIds.has(action.targetDocId))) {
+            this.response.status = 403;
+            this.response.body = { error: { message: '无权查看目标团队中待复用的题目，请重新选题。' } };
+            return;
+        }
         if (plan.summary.newImportCount > 0 && !this.user.hasPerm(PERM.PERM_CREATE_PROBLEM)) {
             this.response.status = 403;
             this.response.body = { error: { message: '引入外部题库题目需要当前团队的「新建题目」权限。' } };
