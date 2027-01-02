@@ -5,7 +5,8 @@
   "main": "index.ts",
   "license": "UNLICENSED",
   "peerDependencies": {
-    "hydrooj": ">=5.0.0"
+    "hydrooj": ">=5.0.0",
+    "sitoj-theme": ">=0.1.0"
   },
   "scripts": {
     "test": "node --import ../../tests/ts-resolve-hook.mjs --test ../../tests/sitoj-tools/*.test.ts"

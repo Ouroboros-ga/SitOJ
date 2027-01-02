@@ -1,26 +1,31 @@
 import {
     DomainModel, Handler, PERM, PRIV, SystemModel, UserModel, moment, type Context,
 } from 'hydrooj';
+import { deleteDomainGroup, syncDomainJoinGroup, withDomainGroupLock } from './group-lock';
 import { readSharing } from './practice';
 import { policyOf } from './sharing';
 import {
-    buildRoleSummaries, filterValidGroupMemberUids, formatLocalDateTimeInput,
-    normalizeSettingsTab, ROLE_CATALOG, validateGroupName, validateTeamBasicSettings,
+    buildRoleSummaries, filterSafeJoinRoleIds, filterValidGroupMemberUids, formatLocalDateTimeInput,
+    normalizeSettingsTab, ROLE_CATALOG, validateGroupCreationInput, validateGroupName, validateTeamBasicSettings,
     type SettingsTab,
 } from './teacher-core';
 import { JOIN_METHOD_NONE, type DomainJoinSettingsLike } from './teams-core';
 
-type UserModelWithDelete = typeof UserModel & {
-    delGroup?: (domainId: string, name: string) => Promise<unknown>;
-};
+interface BasicDraftOverride {
+    name?: string;
+    bulletin?: string;
+    shareMode?: string;
+    shareCustom?: string;
+    joinMethod?: number;
+    joinCode?: string;
+    joinRole?: string;
+    joinGroup?: string;
+    joinExpire?: string;
+}
 
-async function deleteDomainGroup(domainId: string, groupName: string) {
-    const um = UserModel as UserModelWithDelete;
-    if (typeof um.delGroup === 'function') {
-        await um.delGroup(domainId, groupName);
-    } else {
-        await UserModel.updateGroup(domainId, groupName, []);
-    }
+interface GroupDraftOverride {
+    groupName?: string;
+    uids?: number[];
 }
 
 function resolveTimezoneOffsetMinutes(tz?: string): number {
@@ -42,6 +47,34 @@ function buildPublicJoinUrls(domainId: string) {
     };
 }
 
+function getSafeRoleIdsForActor(
+    h: Handler,
+    roles: Array<{ _id: string; perm: bigint | number | string }>,
+): string[] {
+    const isSuperOrOwner = h.user._id === h.domain.owner || h.user.hasPriv(PRIV.PRIV_MANAGE_ALL_DOMAIN);
+    const rawPerm = (h.user as { _perm?: bigint | number })._perm;
+    let actorPerm: bigint | null = null;
+    if (typeof rawPerm === 'bigint') {
+        actorPerm = rawPerm;
+    } else if (typeof rawPerm === 'number' && Number.isFinite(rawPerm)) {
+        actorPerm = BigInt(rawPerm);
+    } else {
+        const userRole = roles.find((r) => r._id === (h.user as { role?: string }).role);
+        if (userRole) {
+            try {
+                actorPerm = BigInt(userRole.perm);
+            } catch {
+                actorPerm = null;
+            }
+        }
+    }
+    return filterSafeJoinRoleIds(roles, {
+        actorPerm,
+        isSuperOrOwner,
+        permEditDomainBit: PERM.PERM_EDIT_DOMAIN,
+    });
+}
+
 export class TeamSettingsHandler extends Handler {
     async prepare() {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
@@ -55,7 +88,15 @@ export class TeamSettingsHandler extends Handler {
         }
     }
 
-    private async loadSettingsView(activeTab: SettingsTab, feedback?: { saved?: string; error?: string }) {
+    private async loadSettingsView(
+        activeTab: SettingsTab,
+        feedback?: {
+            saved?: string;
+            error?: string;
+            basicDraft?: BasicDraftOverride;
+            groupDraft?: GroupDraftOverride;
+        },
+    ) {
         const domainId = this.domain._id;
         const freshDomain = (await DomainModel.get(domainId)) || this.domain;
         this.domain = freshDomain;
@@ -112,10 +153,8 @@ export class TeamSettingsHandler extends Handler {
         const shareStr = String((freshDomain as { share?: string }).share || '').trim();
         const shareMode = !shareStr ? 'none' : shareStr === '*' ? 'all' : 'custom';
 
-        const assignableRoles = roles
-            .map((r: { _id: string }) => r._id)
-            .filter((id: string) => id !== 'guest' && id.toLowerCase() !== 'banned')
-            .map((id: string) => ({ id, label: ROLE_CATALOG[id]?.label || id }));
+        const safeRoleIds = getSafeRoleIdsForActor(this, roles as Array<{ _id: string; perm: bigint | number | string }>);
+        const assignableRoles = safeRoleIds.map((id) => ({ id, label: ROLE_CATALOG[id]?.label || id }));
 
         const roleSummaries = buildRoleSummaries(
             roles.map((r: { _id: string }) => r._id),
@@ -124,9 +163,13 @@ export class TeamSettingsHandler extends Handler {
         );
 
         const urls = buildPublicJoinUrls(domainId);
-        const inviteCode = joinMethod === 2 ? String(rawJoin?.code || '') : '';
+        const draft = feedback?.basicDraft;
+        const effectiveJoinMethod = draft?.joinMethod !== undefined ? draft.joinMethod : joinMethod;
+        const effectiveJoinCode = draft?.joinCode !== undefined ? draft.joinCode : String(rawJoin?.code || '');
+        const effectiveName = draft?.name !== undefined ? draft.name : (freshDomain.name || '');
+        const inviteCode = effectiveJoinMethod === 2 ? effectiveJoinCode : '';
         const inviteShareText = inviteCode
-            ? `请登录 SitOJ 后打开链接加入「${freshDomain.name}」团队：${urls.directJoinUrl} ，团队邀请码：${inviteCode}`
+            ? `请登录 SitOJ 后打开链接加入「${effectiveName || freshDomain.name}」团队：${urls.directJoinUrl} ，团队邀请码：${inviteCode}`
             : '';
 
         const savedMessages: Record<string, string> = {
@@ -136,6 +179,7 @@ export class TeamSettingsHandler extends Handler {
             group_renamed: '已重命名分组。',
             group_deleted: '已删除分组。',
             group_members: '已更新分组成员。',
+            group_emptied: '已清空成员，空分组已同步移除。',
         };
 
         this.response.template = 'sitoj_settings.html';
@@ -147,18 +191,22 @@ export class TeamSettingsHandler extends Handler {
             sharing: policyOf(this),
             sharingSaved: feedback?.saved === 'sharing',
             basic: {
-                name: freshDomain.name || '',
-                bulletin: freshDomain.bulletin || '',
-                shareMode,
-                shareCustom: shareMode === 'custom' ? shareStr : '',
-                joinMethod,
-                joinCode: String(rawJoin?.code || ''),
-                joinRole: String(rawJoin?.role || 'default'),
-                joinGroup: String(rawJoin?.group || ''),
-                joinExpire: formatLocalDateTimeInput(rawJoin?.expire, tzOffset),
+                name: effectiveName,
+                bulletin: draft?.bulletin !== undefined ? draft.bulletin : (freshDomain.bulletin || ''),
+                shareMode: draft?.shareMode !== undefined ? draft.shareMode : shareMode,
+                shareCustom: draft?.shareCustom !== undefined ? draft.shareCustom : (shareMode === 'custom' ? shareStr : ''),
+                joinMethod: effectiveJoinMethod,
+                joinCode: effectiveJoinCode,
+                joinRole: draft?.joinRole !== undefined ? draft.joinRole : String(rawJoin?.role || (safeRoleIds[0] || 'default')),
+                joinGroup: draft?.joinGroup !== undefined ? draft.joinGroup : String(rawJoin?.group || ''),
+                joinExpire: draft?.joinExpire !== undefined ? draft.joinExpire : formatLocalDateTimeInput(rawJoin?.expire, tzOffset),
                 directJoinUrl: urls.directJoinUrl,
                 quickJoinUrl: urls.quickJoinUrl,
                 inviteShareText,
+            },
+            groupDraft: {
+                groupName: feedback?.groupDraft?.groupName || '',
+                uids: feedback?.groupDraft?.uids || [],
             },
             assignableRoles,
             groupNames: groupCards.map((g) => g.name),
@@ -212,25 +260,31 @@ export class TeamSettingsHandler extends Handler {
                 DomainModel.getRoles(this.domain),
                 UserModel.listGroup(domainId),
             ]);
-            const validRoleIds = roles.map((r: { _id: string }) => r._id);
+            const safeRoleIds = getSafeRoleIdsForActor(this, roles as Array<{ _id: string; perm: bigint | number | string }>);
             const validGroupNames = rawGroups
                 .map((g) => g.name)
                 .filter((name) => !Number.isSafeInteger(Number(name)));
             const tzOffset = resolveTimezoneOffsetMinutes(this.user.timeZone);
-            const validated = validateTeamBasicSettings({
-                name: body.name,
-                bulletin: body.bulletin,
-                shareMode: body.shareMode,
-                shareCustom: body.shareCustom,
-                joinMethod: body.joinMethod,
-                joinCode: body.joinCode,
-                joinRole: body.joinRole,
-                joinGroup: body.joinGroup,
-                joinExpire: body.joinExpire,
-            }, { validRoleIds, validGroupNames, tzOffsetMinutes: tzOffset });
+            const parsedJoinMethod = Number(body.joinMethod ?? JOIN_METHOD_NONE);
+            const basicDraft: BasicDraftOverride = {
+                name: typeof body.name === 'string' ? body.name : '',
+                bulletin: typeof body.bulletin === 'string' ? body.bulletin : '',
+                shareMode: typeof body.shareMode === 'string' ? body.shareMode : 'none',
+                shareCustom: typeof body.shareCustom === 'string' ? body.shareCustom : '',
+                joinMethod: Number.isFinite(parsedJoinMethod) ? parsedJoinMethod : JOIN_METHOD_NONE,
+                joinCode: typeof body.joinCode === 'string' ? body.joinCode : '',
+                joinRole: typeof body.joinRole === 'string' ? body.joinRole : '',
+                joinGroup: typeof body.joinGroup === 'string' ? body.joinGroup : '',
+                joinExpire: typeof body.joinExpire === 'string' ? body.joinExpire : '',
+            };
+            const validated = validateTeamBasicSettings(basicDraft, {
+                validRoleIds: safeRoleIds,
+                validGroupNames,
+                tzOffsetMinutes: tzOffset,
+            });
 
             if (validated.ok === false) {
-                await this.loadSettingsView('basic', { error: validated.error });
+                await this.loadSettingsView('basic', { error: validated.error, basicDraft });
                 return;
             }
 
@@ -245,64 +299,115 @@ export class TeamSettingsHandler extends Handler {
         }
 
         if (op === 'create_group') {
-            const rawGroups = await UserModel.listGroup(domainId);
-            const existingNames = rawGroups.map((g) => g.name);
-            const check = validateGroupName(body.groupName, existingNames);
-            if (check.ok === false) {
-                await this.loadSettingsView('groups', { error: check.error });
+            const rawGroupName = typeof body.groupName === 'string' ? body.groupName : '';
+            const outcome = await withDomainGroupLock(domainId, async () => {
+                const [rawGroups, domainUsers] = await Promise.all([
+                    UserModel.listGroup(domainId),
+                    DomainModel.getMultiUserInDomain(domainId, { join: true }).project({ uid: 1 }).toArray(),
+                ]);
+                const validMemberUids = domainUsers.map((u) => u.uid as number);
+                const check = validateGroupCreationInput(rawGroupName, body.uids, {
+                    existingNames: rawGroups.map((g) => g.name),
+                    validDomainMemberUids: validMemberUids,
+                });
+                if (check.ok === false) {
+                    return {
+                        ok: false as const,
+                        error: check.error,
+                        draftUids: filterValidGroupMemberUids(body.uids, validMemberUids),
+                    };
+                }
+                await UserModel.updateGroup(domainId, check.name, check.uids);
+                return { ok: true as const };
+            });
+
+            if (outcome.ok === false) {
+                await this.loadSettingsView('groups', {
+                    error: outcome.error,
+                    groupDraft: { groupName: rawGroupName, uids: outcome.draftUids },
+                });
                 return;
             }
-            const domainUsers = await DomainModel.getMultiUserInDomain(domainId, { join: true }).project({ uid: 1 }).toArray();
-            const validUids = filterValidGroupMemberUids(body.uids, domainUsers.map((u) => u.uid as number));
-            await UserModel.updateGroup(domainId, check.name, validUids);
             this.response.redirect = this.url('sitoj_settings', { query: { tab: 'groups', saved: 'group_created' } });
             return;
         }
 
         if (op === 'rename_group') {
             const oldName = typeof body.oldGroupName === 'string' ? body.oldGroupName.trim() : '';
-            const rawGroups = await UserModel.listGroup(domainId);
-            const current = rawGroups.find((g) => g.name === oldName);
-            if (!current || Number.isSafeInteger(Number(oldName))) {
-                await this.loadSettingsView('groups', { error: '原分组不存在，请刷新后重试。' });
+            const outcome = await withDomainGroupLock(domainId, async () => {
+                const rawGroups = await UserModel.listGroup(domainId);
+                const current = rawGroups.find((g) => g.name === oldName);
+                if (!current || Number.isSafeInteger(Number(oldName))) {
+                    return { ok: false as const, error: '原分组不存在，请刷新后重试。' };
+                }
+                const check = validateGroupName(body.newGroupName, rawGroups.map((g) => g.name));
+                if (check.ok === false) {
+                    return { ok: false as const, error: check.error };
+                }
+                if (!current.uids.length) {
+                    return { ok: false as const, error: '原分组已无成员，无法重命名。' };
+                }
+                await UserModel.updateGroup(domainId, check.name, current.uids);
+                await deleteDomainGroup(domainId, oldName);
+                await syncDomainJoinGroup(domainId, { type: 'rename', oldName, newName: check.name });
+                return { ok: true as const };
+            });
+
+            if (outcome.ok === false) {
+                await this.loadSettingsView('groups', { error: outcome.error });
                 return;
             }
-            const check = validateGroupName(body.newGroupName, rawGroups.map((g) => g.name));
-            if (check.ok === false) {
-                await this.loadSettingsView('groups', { error: check.error });
-                return;
-            }
-            await UserModel.updateGroup(domainId, check.name, current.uids);
-            await deleteDomainGroup(domainId, oldName);
             this.response.redirect = this.url('sitoj_settings', { query: { tab: 'groups', saved: 'group_renamed' } });
             return;
         }
 
         if (op === 'delete_group') {
             const targetName = typeof body.groupName === 'string' ? body.groupName.trim() : '';
-            const rawGroups = await UserModel.listGroup(domainId);
-            if (!rawGroups.some((g) => g.name === targetName) || Number.isSafeInteger(Number(targetName))) {
-                await this.loadSettingsView('groups', { error: '目标分组不存在。' });
+            const outcome = await withDomainGroupLock(domainId, async () => {
+                const rawGroups = await UserModel.listGroup(domainId);
+                if (!rawGroups.some((g) => g.name === targetName) || Number.isSafeInteger(Number(targetName))) {
+                    return { ok: false as const, error: '目标分组不存在。' };
+                }
+                await deleteDomainGroup(domainId, targetName);
+                await syncDomainJoinGroup(domainId, { type: 'delete', name: targetName });
+                return { ok: true as const };
+            });
+
+            if (outcome.ok === false) {
+                await this.loadSettingsView('groups', { error: outcome.error });
                 return;
             }
-            await deleteDomainGroup(domainId, targetName);
             this.response.redirect = this.url('sitoj_settings', { query: { tab: 'groups', saved: 'group_deleted' } });
             return;
         }
 
         if (op === 'update_group_members') {
             const targetName = typeof body.groupName === 'string' ? body.groupName.trim() : '';
-            const [rawGroups, domainUsers] = await Promise.all([
-                UserModel.listGroup(domainId),
-                DomainModel.getMultiUserInDomain(domainId, { join: true }).project({ uid: 1 }).toArray(),
-            ]);
-            if (!rawGroups.some((g) => g.name === targetName) || Number.isSafeInteger(Number(targetName))) {
-                await this.loadSettingsView('groups', { error: '目标分组不存在。' });
+            const outcome = await withDomainGroupLock(domainId, async () => {
+                const [rawGroups, domainUsers] = await Promise.all([
+                    UserModel.listGroup(domainId),
+                    DomainModel.getMultiUserInDomain(domainId, { join: true }).project({ uid: 1 }).toArray(),
+                ]);
+                if (!rawGroups.some((g) => g.name === targetName) || Number.isSafeInteger(Number(targetName))) {
+                    return { ok: false as const, error: '目标分组不存在。' };
+                }
+                const validUids = filterValidGroupMemberUids(body.uids, domainUsers.map((u) => u.uid as number));
+                if (validUids.length === 0) {
+                    await deleteDomainGroup(domainId, targetName);
+                    await syncDomainJoinGroup(domainId, { type: 'delete', name: targetName });
+                    return { ok: true as const, emptied: true };
+                }
+                await UserModel.updateGroup(domainId, targetName, validUids);
+                return { ok: true as const, emptied: false };
+            });
+
+            if (outcome.ok === false) {
+                await this.loadSettingsView('groups', { error: outcome.error });
                 return;
             }
-            const validUids = filterValidGroupMemberUids(body.uids, domainUsers.map((u) => u.uid as number));
-            await UserModel.updateGroup(domainId, targetName, validUids);
-            this.response.redirect = this.url('sitoj_settings', { query: { tab: 'groups', saved: 'group_members' } });
+            this.response.redirect = this.url('sitoj_settings', {
+                query: { tab: 'groups', saved: outcome.emptied ? 'group_emptied' : 'group_members' },
+            });
             return;
         }
 

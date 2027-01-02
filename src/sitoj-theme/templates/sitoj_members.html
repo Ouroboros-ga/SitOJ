@@ -37,7 +37,7 @@
             <td>
               <a href="{{ url('user_detail',uid=m.person._id) }}"><b data-member-display>{{ m.person.displayName or m.person.uname }}</b></a>
               {% if m.isBanned %}<span class="sj-warm">已停用</span>{% elif not m.person.join %}<span class="not-joined">未加入</span>{% endif %}
-              <small>{{ m.person.uname + ' · ' if m.person.displayName }}#{{ m.person._id }}</small>
+              <small data-member-meta>{{ m.person.uname + ' · ' if m.person.displayName }}#{{ m.person._id }}</small>
             </td>
             {% if privateInfo %}<td>{{ m.studentId or '—' }}</td>{% endif %}
             <td data-member-group-cell>{% for group in m.groups %}<span data-group>{{ group }}</span>{% else %}—{% endfor %}</td>
@@ -86,6 +86,7 @@
             <span class="sj-note">当前团队暂无分组，可先前往「管理分组」创建。</span>
           {% endfor %}
         </div>
+        <p class="sj-note">若移出某分组的最后一名成员，保存时系统将同步移除该空分组。</p>
       </fieldset>
       <div class="sj-feedback" data-dialog-error hidden role="alert"></div>
       <div class="sj-line">

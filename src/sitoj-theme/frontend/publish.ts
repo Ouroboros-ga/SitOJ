@@ -120,6 +120,7 @@ export function picker(
     let chapters: TrainingChapterGroup[] = [];
     let page = 1;
     let revision = 0;
+    let currentSourceCanImport = true;
 
     const action = (label: string, fn: () => void, disabled = false, title = label) => {
         const button = element('button', label, 'sj-btn');
@@ -184,16 +185,19 @@ export function picker(
                         element('small', `（${group.entries.length} 题）`),
                     );
                     const batchBtn = action(
-                        allSelected ? '取消本章' : '全选本章',
+                        !currentSourceCanImport ? '不可引入' : allSelected ? '取消本章' : '全选本章',
                         () => {
+                            if (!currentSourceCanImport) return;
                             if (allSelected) {
                                 group.entries.forEach(removeChoice);
                             } else {
                                 group.entries.forEach(addChoice);
                             }
                         },
-                        group.entries.length === 0,
-                        `${allSelected ? '取消选择' : '全选'}${group.chapterTitle}`,
+                        group.entries.length === 0 || !currentSourceCanImport,
+                        !currentSourceCanImport
+                            ? '当前来源题库未允许引入题目'
+                            : `${allSelected ? '取消选择' : '全选'}${group.chapterTitle}`,
                     );
                     head.append(titleWrap, batchBtn);
                     box.append(head);
@@ -201,10 +205,15 @@ export function picker(
                     for (const p of group.entries) {
                         const item = row(p, currentDomainId);
                         const already = chosenKeys.has(problemKey(p, currentDomainId));
-                        item.append(action(already ? '移除' : '添加', () => {
-                            if (already) removeChoice(p);
-                            else addChoice(p);
-                        }));
+                        const blocked = !already && !currentSourceCanImport;
+                        item.append(action(
+                            already ? '移除' : blocked ? '不可引入' : '添加',
+                            () => {
+                                if (already) removeChoice(p);
+                                else if (currentSourceCanImport) addChoice(p);
+                            },
+                            blocked,
+                        ));
                         box.append(item);
                     }
                     catalog.append(box);
@@ -214,7 +223,12 @@ export function picker(
             items.forEach((p) => {
                 const item = row(p, currentDomainId);
                 const already = chosenKeys.has(problemKey(p, currentDomainId));
-                item.append(action(already ? '已添加' : '添加', () => addChoice(p), already));
+                const blocked = !already && !currentSourceCanImport;
+                item.append(action(
+                    already ? '已添加' : blocked ? '不可引入' : '添加',
+                    () => { if (currentSourceCanImport) addChoice(p); },
+                    already || blocked,
+                ));
                 catalog.append(item);
             });
             if (!items.length) catalog.append(element('p', '没有符合条件的题目。', 'sj-empty'));
@@ -318,7 +332,9 @@ export function picker(
                 if (trainingTid) url.searchParams.set('tid', trainingTid);
                 const res = await request(url.href, {}, '暂时无法加载题单，请重试。');
                 if (id !== revision) return;
+                currentSourceCanImport = res.canImport !== false;
                 if (res.shareBlockedReason) showNotice(res.shareBlockedReason);
+                else if (!currentSourceCanImport) showNotice('当前来源题库未允许引入题目，请先在源团队设置中配置外部引用权限。');
                 if (trainingSelect) {
                     const list: Array<{ id: string; title: string; problemCount: number }> = res.trainings || [];
                     trainingSelect.replaceChildren();
@@ -350,7 +366,9 @@ export function picker(
 
             const res = await request(url.href, {}, '暂时无法加载题库，请重试。');
             if (id !== revision) return;
+            currentSourceCanImport = res.canImport !== false;
             if (res.shareBlockedReason) showNotice(res.shareBlockedReason);
+            else if (!currentSourceCanImport) showNotice('当前来源题库未允许引入题目，请先在源团队设置中配置外部引用权限。');
             if (Array.isArray(res.topics) && target === 1 && !input.value.trim() && !topicSelect?.value && !levelSelect?.value) {
                 populateTopicOptions(res.topics);
             }
@@ -439,10 +457,24 @@ export function publish(site: Site, data: Publisher) {
     const kind = homework ? '作业' : '比赛';
     let step = 1;
     let busy = false;
+    let previewChecking = false;
     let lastPreviewPlan: ResolvePreviewSummary | null = null;
     let lastPreviewError = '';
+    // 跨提交重试保留本次会话中已新引入的外部题目编号，避免重试命中 reuse_existing_copy 时丢失自动公开标记
+    const sessionImportedDocIds = new Set<number>();
 
     const hasExternalSelected = () => selected.some((p) => isExternalProblem(p, currentDomainId));
+    const canUseAutoHide = () => Boolean(data.canHide && field('autoHide')?.checked);
+    const syncStep3SubmitState = () => {
+        if (step !== 3) {
+            forward.disabled = busy;
+            if (clone) clone.disabled = busy;
+            return;
+        }
+        const blocked = busy || previewChecking || Boolean(lastPreviewError);
+        forward.disabled = blocked;
+        if (clone) clone.disabled = blocked;
+    };
 
     const message = (text = '', name?: string) => {
         feedback.hidden = !text;
@@ -511,7 +543,7 @@ export function publish(site: Site, data: Publisher) {
 
     const callResolve = async (resolveMode: 'preview' | 'commit') => {
         if (!data.resolveUrl) return null;
-        const hideImported = Boolean(field('autoHide')?.checked);
+        const hideImported = canUseAutoHide();
         const body = new URLSearchParams();
         body.set('mode', resolveMode);
         body.set('kind', homework ? 'homework' : 'contest');
@@ -524,7 +556,7 @@ export function publish(site: Site, data: Publisher) {
     };
 
     const renderAntiLeakSummary = () => {
-        const autoHide = Boolean(field('autoHide')?.checked);
+        const autoHide = canUseAutoHide();
         const policy = { ...data.policy };
         if (!homework) {
             policy.contest &&= Boolean(field('allowViewCode')?.checked) && !Boolean(field('keepScoreboardHidden')?.checked);
@@ -608,18 +640,26 @@ export function publish(site: Site, data: Publisher) {
 
         lastPreviewPlan = null;
         lastPreviewError = '';
+        previewChecking = false;
         renderAntiLeakSummary();
+        syncStep3SubmitState();
 
         if (hasExternalSelected() && data.resolveUrl) {
+            previewChecking = true;
+            syncStep3SubmitState();
             try {
                 const res = await callResolve('preview');
                 if (res?.summary) {
                     lastPreviewPlan = res.summary as ResolvePreviewSummary;
                 }
             } catch (err) {
-                lastPreviewError = explain(err, '外部题目引入校验未通过，请返回调整选题。');
+                lastPreviewError = explain(err, '外部题目引入校验未通过，请返回上一步调整选题或检查源团队外部引用权限。');
+                message(lastPreviewError);
+            } finally {
+                previewChecking = false;
+                renderAntiLeakSummary();
+                syncStep3SubmitState();
             }
-            renderAntiLeakSummary();
         }
     };
 
@@ -627,7 +667,10 @@ export function publish(site: Site, data: Publisher) {
         if (busy || step === target || (target > step && !check())) return;
         if (step === 1 && target === 3) target = 2;
         step = target;
-        if (step === 3) void preview();
+        if (step !== 3) {
+            previewChecking = false;
+            lastPreviewError = '';
+        }
         message();
         root.querySelectorAll<HTMLElement>('[data-step]').forEach((el) => { el.hidden = Number(el.dataset.step) !== step; });
         root.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
@@ -638,18 +681,23 @@ export function publish(site: Site, data: Publisher) {
         find('[data-cancel]').hidden = step !== 1;
         if (clone) clone.hidden = step !== 3;
         forward.textContent = step === 1 ? '下一步　→' : step === 2 ? '预览' + kind : data.editing ? '保存修改' : '发布' + kind;
+        syncStep3SubmitState();
+        if (step === 3) void preview();
         window.scrollTo(0, 0);
         if (step === 2) field('title').focus({ preventScroll: true });
     };
 
     const save = async (mode: 'update' | 'delete' | 'clone') => {
-        if (busy || (mode !== 'delete' && step !== 3)) return;
+        if (busy || (mode !== 'delete' && (step !== 3 || previewChecking || lastPreviewError))) {
+            if (mode !== 'delete' && lastPreviewError) message(lastPreviewError);
+            return;
+        }
         if (mode === 'delete' && !confirm(`确认删除“${site.team}”的《${value('title')}》？关联提交将转为练习，文件也将被删除。此操作无法撤销。`)) return;
         if (mode === 'clone' && !confirm('在“' + site.team + '”另存一份新' + kind + '？')) return;
 
         const hint = '暂时无法确认' + kind + '状态，请先返回列表核对。';
         busy = true;
-        forward.disabled = true;
+        syncStep3SubmitState();
 
         try {
             let finalPids = selected.map((p) => p.docId);
@@ -662,8 +710,14 @@ export function publish(site: Site, data: Publisher) {
                     throw new Error('外部题目引用未返回有效题号，请稍后重试。');
                 }
                 finalPids = resolved.resolvedPids;
-                if (homework && field('autoHide')?.checked && Array.isArray(resolved.importedDocIds)) {
-                    autoUnhidePids = resolved.importedDocIds;
+                if (Array.isArray(resolved.importedDocIds)) {
+                    for (const id of resolved.importedDocIds) {
+                        if (Number.isSafeInteger(id) && id > 0) sessionImportedDocIds.add(id);
+                    }
+                }
+                if (homework && canUseAutoHide()) {
+                    const finalSet = new Set(finalPids);
+                    autoUnhidePids = Array.from(sessionImportedDocIds).filter((id) => finalSet.has(id));
                 }
             }
 
@@ -689,7 +743,7 @@ export function publish(site: Site, data: Publisher) {
         } catch (err) {
             message(explain(err, hint));
             busy = false;
-            forward.disabled = false;
+            syncStep3SubmitState();
         }
     };
 

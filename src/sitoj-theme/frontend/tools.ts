@@ -153,7 +153,48 @@ function initTeamSettingsPage(root: HTMLElement) {
         syncBasic();
     }
 
-    // Tab 3: 分组管理（展开/收起、按学号姓名搜索成员、重命名切换）
+    // Tab 3: 新建分组表单（按学号/姓名筛选初始成员，要求至少勾选 1 名初始成员）
+    const createGroupForm = root.querySelector<HTMLFormElement>('[data-group-create-form]');
+    if (createGroupForm) {
+        const filterInput = createGroupForm.querySelector<HTMLInputElement>('[data-group-member-filter]');
+        const countEl = createGroupForm.querySelector<HTMLElement>('[data-group-selected-count]');
+        const errEl = createGroupForm.querySelector<HTMLElement>('[data-group-create-error]');
+        const opts = Array.from(createGroupForm.querySelectorAll<HTMLElement>('[data-member-search]'));
+        const updateCreateCount = () => {
+            const checked = createGroupForm.querySelectorAll<HTMLInputElement>('input[name="uids"]:checked').length;
+            if (countEl) countEl.textContent = `已选 ${checked} 人`;
+            if (checked > 0 && errEl) {
+                errEl.hidden = true;
+                errEl.textContent = '';
+            }
+        };
+        filterInput?.addEventListener('input', () => {
+            const term = filterInput.value.trim().toLowerCase();
+            for (const opt of opts) {
+                const text = opt.dataset.memberSearch || '';
+                opt.hidden = Boolean(term) && !text.includes(term);
+            }
+        });
+        createGroupForm.addEventListener('change', updateCreateCount);
+        createGroupForm.addEventListener('submit', (ev) => {
+            const nameInput = createGroupForm.elements.namedItem('groupName') as HTMLInputElement | null;
+            const checked = createGroupForm.querySelectorAll<HTMLInputElement>('input[name="uids"]:checked').length;
+            let err = '';
+            if (!nameInput?.value.trim()) err = '请填写分组名称。';
+            else if (checked === 0) err = '新建分组请至少选择 1 名初始成员。';
+            if (errEl) {
+                errEl.textContent = err;
+                errEl.hidden = !err;
+            }
+            if (err) {
+                ev.preventDefault();
+                if (!nameInput?.value.trim()) nameInput?.focus();
+            }
+        });
+        updateCreateCount();
+    }
+
+    // Tab 3: 分组管理（展开/收起、按学号姓名搜索成员、重命名切换、清空确认）
     root.querySelectorAll<HTMLElement>('[data-group-card]').forEach((card) => {
         const editor = card.querySelector<HTMLFormElement>('[data-group-members-form]');
         const renameForm = card.querySelector<HTMLFormElement>('[data-group-rename-form]');
@@ -196,6 +237,13 @@ function initTeamSettingsPage(root: HTMLElement) {
                 }
             });
             editor.addEventListener('change', updateCount);
+            editor.addEventListener('submit', (ev) => {
+                const checked = editor.querySelectorAll<HTMLInputElement>('input[name="uids"]:checked').length;
+                const groupName = card.dataset.groupName || '';
+                if (checked === 0 && !confirm(`已取消分组「${groupName}」的全部成员，保存后将同步移除该空分组，确认继续？`)) {
+                    ev.preventDefault();
+                }
+            });
             updateCount();
         }
     });
@@ -287,6 +335,11 @@ function initRosterSyncTool(root: HTMLElement) {
             return;
         }
         isSubmitting = true;
+    });
+
+    // 防止浏览器后退命中 bfcache 时防重入标志永久锁死表单提交
+    window.addEventListener('pageshow', () => {
+        isSubmitting = false;
     });
 
     if (dropzone && fileInput) {
@@ -601,6 +654,8 @@ function initTrainingBridgeTool(root: HTMLElement) {
     const homeworkOnlyEls = Array.from(form.querySelectorAll<HTMLElement>('[data-bridge-only="homework"]'));
     const extDaysInput = form.querySelector<HTMLInputElement>('[name="extensionDays"]');
     const penaltyWrap = form.querySelector<HTMLElement>('[data-bridge-late-fraction]');
+    const hideScopeSel = form.querySelector<HTMLSelectElement>('#sitoj-bridge-hide-scope');
+    const autoHideCb = form.querySelector<HTMLInputElement>('#sitoj-bridge-autohide');
 
     const titleInput = root.querySelector<HTMLInputElement>('#sitoj-bridge-title');
     const titleErr = root.querySelector<HTMLElement>('#sitoj-bridge-title-error');
@@ -680,7 +735,14 @@ function initTrainingBridgeTool(root: HTMLElement) {
             el.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select').forEach((f) => { f.disabled = !isHomework; });
         });
         if (penaltyWrap && extDaysInput) {
-            penaltyWrap.hidden = !isHomework || !(Number(extDaysInput.value) > 0);
+            const hidePenalty = !isHomework || !(Number(extDaysInput.value) > 0);
+            penaltyWrap.hidden = hidePenalty;
+            penaltyWrap.querySelectorAll<HTMLSelectElement>('select').forEach((f) => { f.disabled = hidePenalty; });
+        }
+        if (hideScopeSel && autoHideCb) {
+            const noHide = hideScopeSel.value === 'none';
+            autoHideCb.disabled = noHide;
+            if (noHide) autoHideCb.checked = false;
         }
         if (submitBtn) submitBtn.textContent = isHomework ? '预览并发布作业' : '预览并发布比赛';
         syncGroupSuggestions();
@@ -702,6 +764,7 @@ function initTrainingBridgeTool(root: HTMLElement) {
     typeRadios.forEach((r) => r.addEventListener('change', syncType));
     targetSel?.addEventListener('change', syncType);
     extDaysInput?.addEventListener('input', syncType);
+    hideScopeSel?.addEventListener('change', syncType);
 
     wizardBtn?.addEventListener('click', () => {
         const pids = cbs.filter((c) => c.checked).map((c) => c.value);

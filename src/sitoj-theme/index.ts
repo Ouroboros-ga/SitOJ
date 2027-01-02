@@ -208,7 +208,6 @@ export async function apply(ctx: Context) {
 
     ctx.Route('sitoj_teaching', '/teaching', TeachingHandler);
     ctx.Route('sitoj_preview', '/problem/preview-statement', StatementPreviewHandler);
-    ctx.injectUI('DomainManage', 'sitoj_sharing', { family: 'SitOJ Tools', icon: 'setting' }, PERM.PERM_EDIT_DOMAIN);
     ctx.on('problem/list', async (query, h) => {
         const { state, star, keyword, topic, level } = h.request.query;
         if (typeof topic === 'string' && topic.trim()) {

@@ -156,7 +156,7 @@ export function mapTeacherPathForTeamSwitch(
         const ok = target.canCreateContest ?? target.canTeach;
         return buildDomainUrl(target.id, ok ? '/contest/create' : fallbackHome);
     }
-    if (sub === '/problem/create' || sub === '/problem/import/hydro') {
+    if (sub === '/problem/create' || sub === '/problem/import' || sub === '/problem/import/hydro') {
         const ok = target.canCreateProblem ?? target.canTeach;
         if (ok) return buildDomainUrl(target.id, sub);
         if (target.canTeach) {
@@ -253,6 +253,61 @@ export function formatLocalDateTimeInput(date?: Date | string | number | null, t
 }
 
 /**
+ * 过滤可配置为「加入后默认角色」的安全角色列表：
+ * - 强制排除 root、guest、banned
+ * - 强制排除包含 PERM_EDIT_DOMAIN（团队管理）权限的高危角色
+ * - 强制排除超出当前操作者自身权限集合的角色，防止通过开放入队间接提权
+ */
+export function filterSafeJoinRoleIds(
+    roles: Array<{ _id: string; perm: bigint | number | string }>,
+    options: {
+        actorPerm?: bigint | null;
+        isSuperOrOwner?: boolean;
+        permEditDomainBit: bigint;
+    },
+): string[] {
+    const forbiddenNames = new Set(['root', 'guest', 'banned']);
+    const out: string[] = [];
+    for (const role of roles) {
+        const id = String(role._id || '').trim();
+        if (!id || forbiddenNames.has(id.toLowerCase())) continue;
+        let rolePerm = 0n;
+        try {
+            rolePerm = BigInt(role.perm ?? 0);
+        } catch {
+            continue;
+        }
+        // 绝不允许通过自助加入直接授予团队管理权限
+        if ((rolePerm & options.permEditDomainBit) !== 0n) continue;
+        // 非超级管理员/团队负责人时，目标角色权限必须是操作者权限的子集
+        if (!options.isSuperOrOwner && typeof options.actorPerm === 'bigint') {
+            if ((rolePerm & ~options.actorPerm) !== 0n) continue;
+        }
+        out.push(id);
+    }
+    return out;
+}
+
+/**
+ * 分组重命名或删除后，同步调整 domain._join.group，防止后续邀请码入队重新复活已删除的旧分组。
+ */
+export function syncJoinGroupAfterMutation(
+    currentJoin: DomainJoinSettingsLike | null | undefined,
+    mutation: { type: 'rename'; oldName: string; newName: string } | { type: 'delete'; name: string },
+): { changed: boolean; _join: DomainJoinSettingsLike | null } {
+    if (!currentJoin || typeof currentJoin.group !== 'string' || !currentJoin.group.trim()) {
+        return { changed: false, _join: currentJoin ?? null };
+    }
+    if (mutation.type === 'rename' && currentJoin.group === mutation.oldName) {
+        return { changed: true, _join: { ...currentJoin, group: mutation.newName } };
+    }
+    if (mutation.type === 'delete' && currentJoin.group === mutation.name) {
+        return { changed: true, _join: { ...currentJoin, group: '' } };
+    }
+    return { changed: false, _join: currentJoin };
+}
+
+/**
  * 校验并构造「团队基础信息与入队」配置，输出可直接写入 HydroOJ 5.1.5 `domain` 集合的字段（含真实 `_join` 字段）。
  */
 export function validateTeamBasicSettings(
@@ -309,10 +364,11 @@ export function validateTeamBasicSettings(
         }
     }
 
-    const assignableRoles = options.validRoleIds.filter((r) => r !== 'guest' && r.toLowerCase() !== 'banned');
+    const blockedJoinRoles = new Set(['guest', 'banned', 'root']);
+    const assignableRoles = options.validRoleIds.filter((r) => !blockedJoinRoles.has(r.toLowerCase()));
     const desiredRole = typeof input.joinRole === 'string' ? input.joinRole.trim() : '';
-    if (desiredRole && (desiredRole === 'guest' || desiredRole.toLowerCase() === 'banned' || !assignableRoles.includes(desiredRole))) {
-        return { ok: false, error: '所选默认加入角色无效或不允许分配。', field: 'joinRole' };
+    if (desiredRole && (blockedJoinRoles.has(desiredRole.toLowerCase()) || !assignableRoles.includes(desiredRole))) {
+        return { ok: false, error: '所选默认加入角色无效、权限过高或不允许分配。', field: 'joinRole' };
     }
     const role = resolveSafeJoinRole(desiredRole || 'default', assignableRoles);
 
@@ -352,6 +408,23 @@ export function validateGroupName(
         return { ok: false, error: `分组「${name}」已存在。` };
     }
     return { ok: true, name };
+}
+
+/**
+ * 校验新建分组参数：HydroOJ 5.1.5 不支持无成员空分组，必须至少选择 1 名有效团队成员。
+ */
+export function validateGroupCreationInput(
+    rawName: unknown,
+    requestedUids: unknown,
+    options: { existingNames: Iterable<string>; validDomainMemberUids: Iterable<number> },
+): { ok: true; name: string; uids: number[] } | { ok: false; error: string } {
+    const nameCheck = validateGroupName(rawName, options.existingNames);
+    if (nameCheck.ok === false) return nameCheck;
+    const uids = filterValidGroupMemberUids(requestedUids, options.validDomainMemberUids);
+    if (uids.length === 0) {
+        return { ok: false, error: '新建分组请至少选择 1 名初始成员。' };
+    }
+    return { ok: true, name: nameCheck.name, uids };
 }
 
 /**
@@ -400,6 +473,9 @@ export function validateMemberInlineUpdate(
     }
     if (isUserBannedInDomain(ctx.targetEntry)) {
         return { ok: false, error: '该成员处于已停用状态，不能通过快捷编辑修改。' };
+    }
+    if (ctx.targetEntry?.join !== true && uid !== ctx.domainOwner) {
+        return { ok: false, error: '该用户尚未加入当前团队，无法调整资料或分组。' };
     }
 
     const displayName = typeof input.displayName === 'string' ? input.displayName.trim() : '';

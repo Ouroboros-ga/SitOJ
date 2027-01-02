@@ -6,7 +6,13 @@ import { extractTrainingProblemEntries, type ProblemSummary } from '../../sitoj-
 import { memberships } from './dashboard';
 import { invalidateLibraryTagCache, loadDomainTopicsById } from './library';
 import { describeDifficulty, DIFFICULTY_TIERS, parseDifficultyFilter } from './library-core';
-import { isShareAllowed, parsePublishSelectionTokens, planMultiSourceImport } from './publishing-core';
+import {
+    canHideImportedForEvent,
+    isShareAllowed,
+    mergeAutoUnhidePids,
+    parsePublishSelectionTokens,
+    planMultiSourceImport,
+} from './publishing-core';
 import { policyOf } from './sharing';
 
 const fields = ['title', 'pid', 'docId', 'difficulty', 'tag', 'hidden', 'owner', 'maintainer', 'reference'] as const;
@@ -269,6 +275,11 @@ export class PublishCatalogHandler extends Handler {
     }
 
     async get() {
+        const limiter = (this as Handler & { limitRate?: (op: string, period: number, max: number) => Promise<void> }).limitRate;
+        if (typeof limiter === 'function') {
+            await limiter.call(this, 'sitoj_publish_catalog', 60, 60);
+        }
+
         const mode = String(this.request.query.mode || 'problems').trim().toLowerCase();
         const sourceDomainId = String(this.request.query.source || this.domain._id).trim() || this.domain._id;
         const targetDomainId = this.domain._id;
@@ -291,9 +302,9 @@ export class PublishCatalogHandler extends Handler {
         const canImport = !isExternal || (shareAllowed && this.user.hasPerm(PERM.PERM_CREATE_PROBLEM));
 
         if (mode === 'trainings') {
-            if (!sourceUser.hasPerm(PERM.PERM_VIEW_TRAINING)) {
+            if (!sourceUser.hasPerm(PERM.PERM_VIEW_TRAINING) || !sourceUser.hasPerm(PERM.PERM_VIEW_PROBLEM)) {
                 this.response.status = 403;
-                this.response.body = { error: { message: '暂无权查看该团队的题单。' } };
+                this.response.body = { error: { message: '暂无权查看该团队的题单与题目。' } };
                 return;
             }
             const rawTrainings = await TrainingModel.getMulti(sourceDomainId, {}).sort({ pin: -1, _id: -1 }).limit(100).toArray();
@@ -393,10 +404,13 @@ export class PublishCatalogHandler extends Handler {
         }
         if (andClauses.length) query.$and = andClauses;
 
-        const cursor = ProblemModel.getMulti(sourceDomainId, query, [...fields]).sort({ docId: 1 });
         const [total, rawDocs, topics] = await Promise.all([
-            cursor.count(),
-            cursor.skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).toArray(),
+            ProblemModel.count(sourceDomainId, query),
+            ProblemModel.getMulti(sourceDomainId, query, [...fields])
+                .sort({ docId: 1 })
+                .skip((page - 1) * PAGE_SIZE)
+                .limit(PAGE_SIZE)
+                .toArray(),
             loadDomainTopicsById(sourceDomainId).catch(() => []),
         ]);
 
@@ -434,7 +448,9 @@ export class PublishResolveHandler extends Handler {
         const body = (this.request.body || {}) as Record<string, unknown>;
         const mode = body.mode === 'commit' ? 'commit' : 'preview';
         const kind = body.kind === 'contest' ? 'contest' : 'homework';
-        const hideImported = body.hideImported === true || body.hideImported === '1' || body.hideImported === 'true';
+        const requestedHideImported = body.hideImported === true || body.hideImported === '1' || body.hideImported === 'true';
+        // 仅当操作者具备目标团队编辑题目权限时，才允许以隐藏态引入新题（防止无权编辑者引入后无法自动公开）
+        const hideImported = canHideImportedForEvent(this.user.hasPerm(PERM.PERM_EDIT_PROBLEM), requestedHideImported);
 
         const requiredPerm = kind === 'homework'
             ? (this.user.hasPerm(PERM.PERM_CREATE_HOMEWORK) || this.user.hasPerm(PERM.PERM_EDIT_HOMEWORK))
@@ -643,41 +659,74 @@ export class PublishResolveHandler extends Handler {
     }
 }
 
+const activeAutoUnhideLocks = new Set<string>();
+
 export function installPublishing(ctx: Context) {
     ctx.Route('sitoj_publish_catalog', '/domain/publish/catalog', PublishCatalogHandler);
     ctx.Route('sitoj_publish_resolve', '/domain/publish/resolve', PublishResolveHandler);
 
-    // 作业创建/保存后记录需在截止后自动公开的新引入外部题编号
+    // 作业创建/保存后合并待自动公开题号：(既有 ∪ 新增) ∩ 保存后的 tdoc.pids
     ctx.on('handler/after/HomeworkEdit#post', async (h: Handler) => {
-        const raw = h.request.body?.sitojAutoUnhidePids;
-        if (typeof raw !== 'string' || !raw.trim() || !h.user.hasPerm(PERM.PERM_EDIT_PROBLEM)) return;
-        const pids = Array.from(new Set(
-            raw.split(',').map((v) => Number.parseInt(v.trim(), 10)).filter((n) => Number.isSafeInteger(n) && n > 0),
-        ));
-        if (!pids.length) return;
+        if (!h.user.hasPerm(PERM.PERM_EDIT_PROBLEM)) return;
         const redirectUrl = String(h.response.redirect || h.response.body?.url || '');
         const match = /\/homework\/([a-f0-9]{24})/i.exec(redirectUrl);
         if (!match || !ObjectId.isValid(match[1])) return;
+        const tid = new ObjectId(match[1]);
+        const rawIncoming = typeof h.request.body?.sitojAutoUnhidePids === 'string'
+            ? h.request.body.sitojAutoUnhidePids
+            : '';
         try {
-            await ContestModel.edit(h.domain._id, new ObjectId(match[1]), { sitojAutoUnhidePids: pids } as any);
+            const tdoc = await ContestModel.get(h.domain._id, tid) as (
+                NonNullable<Awaited<ReturnType<typeof ContestModel.get>>> & { sitojAutoUnhidePids?: number[] }
+            ) | null;
+            if (!tdoc) return;
+            const existing = Array.isArray(tdoc.sitojAutoUnhidePids) ? tdoc.sitojAutoUnhidePids : [];
+            if (!existing.length && !rawIncoming.trim()) return;
+            const merged = mergeAutoUnhidePids(existing, rawIncoming, tdoc.pids);
+            const changed = merged.length !== existing.length || merged.some((id, idx) => id !== existing[idx]);
+            if (changed) {
+                await ContestModel.edit(h.domain._id, tid, { sitojAutoUnhidePids: merged } as any);
+            }
         } catch {
             // 非关键扩展字段写入失败时不影响作业创建主流程
         }
     });
 
-    // 作业（含补交期）结束后，自动公开本次新引入的外部题目（不动已有公开题与源题库）
+    // 作业（含补交期）结束后，按 domainId:docId 加进程内去重锁安全自动公开待公开题目（单题容错，避免删题死循环）
     ctx.on('handler/after/HomeworkDetail#get', async (h: Handler) => {
         const tdoc = h.response.body?.tdoc as (NonNullable<Awaited<ReturnType<typeof ContestModel.get>>> & { sitojAutoUnhidePids?: number[] }) | undefined;
         if (!tdoc || !Array.isArray(tdoc.sitojAutoUnhidePids) || !tdoc.sitojAutoUnhidePids.length) return;
         if (!ContestModel.isDone(tdoc)) return;
+        const domainId = h.domain._id;
+        const lockKey = `${domainId}:${String(tdoc.docId)}`;
+        if (activeAutoUnhideLocks.has(lockKey)) return;
+        activeAutoUnhideLocks.add(lockKey);
         try {
-            for (const pid of tdoc.sitojAutoUnhidePids) {
-                await ProblemModel.edit(h.domain._id, pid, { hidden: false });
+            const fresh = await ContestModel.get(domainId, tdoc.docId) as (typeof tdoc) | null;
+            if (!fresh || !Array.isArray(fresh.sitojAutoUnhidePids) || !fresh.sitojAutoUnhidePids.length) return;
+            if (!ContestModel.isDone(fresh)) return;
+
+            const remaining: number[] = [];
+            let unhiddenAny = false;
+            for (const pid of fresh.sitojAutoUnhidePids) {
+                try {
+                    const pdoc = await ProblemModel.get(domainId, pid);
+                    if (!pdoc) continue; // 题目已被删除，直接从待公开清单移除
+                    if (pdoc.hidden) {
+                        await ProblemModel.edit(domainId, pid, { hidden: false });
+                        unhiddenAny = true;
+                    }
+                } catch {
+                    // 单题暂时写失败时保留该题重试，不阻塞其余题目公开
+                    remaining.push(pid);
+                }
             }
-            await ContestModel.edit(h.domain._id, tdoc.docId, { sitojAutoUnhidePids: [] } as any);
-            invalidateLibraryTagCache(h.domain._id);
+            await ContestModel.edit(domainId, fresh.docId, { sitojAutoUnhidePids: remaining } as any);
+            if (unhiddenAny) invalidateLibraryTagCache(domainId);
         } catch {
-            // 静默忽略并发或权限边界异常
+            // 静默忽略并发或临时异常，不影响作业详情页正常浏览
+        } finally {
+            activeAutoUnhideLocks.delete(lockKey);
         }
     });
 }

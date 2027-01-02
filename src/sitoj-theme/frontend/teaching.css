@@ -89,6 +89,7 @@
 .sj-join-links {display:grid;gap:10px}
 .sj-join-links code,.sj-invite-code {font-family:Consolas,"Courier New",monospace;font-size:13px;padding:2px 7px;border-radius:6px;background:var(--sitoj-surface);border:1px solid var(--sitoj-border)}
 .sj-invite-code {font-size:15px;font-weight:700;letter-spacing:.5px;color:var(--sitoj-primary)}
+.sj-group-create-box {padding:14px 16px;border-radius:12px;border:1px solid var(--sitoj-border);background:var(--sitoj-surface-subtle)}
 .sj-group-create {justify-content:flex-start;flex-wrap:wrap}
 .sj-group-create input {flex:1 1 240px;max-width:360px}
 .sj-group-list {display:grid;gap:14px}

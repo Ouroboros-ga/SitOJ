@@ -1,4 +1,5 @@
 import { DomainModel, Handler, PERM, PRIV, UserModel, type Context } from 'hydrooj';
+import { deleteDomainGroup, syncDomainJoinGroup, withDomainGroupLock } from './group-lock';
 import { validateMemberInlineUpdate } from './teacher-core';
 import { isUserBannedInDomain } from './teams-core';
 
@@ -33,6 +34,7 @@ export async function memberPage(h: Handler) {
     const members = people.map(person => {
         const isOwner = person._id === h.domain.owner;
         const isBanned = isUserBannedInDomain({ role: person.role, join: person.join });
+        const joined = person.join === true || isOwner;
         return {
             person,
             studentId: studentIds.get(person._id),
@@ -40,7 +42,7 @@ export async function memberPage(h: Handler) {
             role: person.role || 'default',
             fixed: isOwner || person._id === h.user._id,
             isBanned,
-            canInlineEdit: (!isOwner || person._id === h.user._id) && !isBanned,
+            canInlineEdit: joined && (!isOwner || person._id === h.user._id) && !isBanned,
         };
     });
     h.response.body = {
@@ -73,16 +75,18 @@ export class MemberInlineUpdateHandler extends Handler {
         const body = (this.request.body || {}) as Record<string, unknown>;
         const targetUid = Number.parseInt(String(body.uid ?? '').trim(), 10);
 
-        const [duList, rawGroups] = await Promise.all([
+        const [duList, initialGroups] = await Promise.all([
             Number.isSafeInteger(targetUid) && targetUid > 0
                 ? DomainModel.getMultiUserInDomain(domainId, { uid: targetUid }).project({ uid: 1, role: 1, join: 1 }).limit(1).toArray()
                 : Promise.resolve([]),
             UserModel.listGroup(domainId),
         ]);
         const targetEntry = duList[0] || null;
-        const validGroups = rawGroups.filter(g => !Number.isSafeInteger(Number(g.name)));
+        const initialValidGroupNames = initialGroups
+            .map(g => g.name)
+            .filter(name => !Number.isSafeInteger(Number(name)));
 
-        const validated = validateMemberInlineUpdate({
+        const precheck = validateMemberInlineUpdate({
             uid: body.uid,
             displayName: body.displayName,
             groups: body.groups,
@@ -91,32 +95,78 @@ export class MemberInlineUpdateHandler extends Handler {
             actorUid: this.user._id,
             targetExists: Boolean(targetEntry),
             targetEntry,
-            validGroupNames: validGroups.map(g => g.name),
+            validGroupNames: initialValidGroupNames,
         });
 
-        if (validated.ok === false) {
+        const fail = (message: string) => {
             if (this.request.json) {
                 this.response.status = 400;
-                this.response.body = { error: { message: validated.error } };
+                this.response.body = { error: { message } };
                 return;
             }
             this.response.redirect = this.url('domain_user');
+        };
+
+        if (precheck.ok === false) {
+            fail(precheck.error);
             return;
         }
 
-        const { uid, displayName, groups: nextGroups } = validated.data;
-        // 仅更新团队内显示名，绝不传入 role 或 join 字段，防止越权提权或误改封禁状态
+        const { uid, displayName } = precheck.data;
+        // 1) 先更新团队内显示名（绝不传入 role 或 join 字段，防止越权提权或误改封禁状态）
         await DomainModel.setUserInDomain(domainId, uid, { displayName });
 
-        const nextGroupSet = new Set(nextGroups);
-        for (const group of validGroups) {
-            const hasNow = group.uids.includes(uid);
-            const shouldHave = nextGroupSet.has(group.name);
-            if (hasNow === shouldHave) continue;
-            const updatedUids = shouldHave
-                ? Array.from(new Set([...group.uids, uid]))
-                : group.uids.filter(id => id !== uid);
-            await UserModel.updateGroup(domainId, group.name, updatedUids);
+        // 2) 按 domainId 串行加锁，在锁内重读最新分组列表再写回，消除并发整组覆盖导致的 Lost Update
+        const groupOutcome = await withDomainGroupLock(domainId, async () => {
+            const latestRawGroups = await UserModel.listGroup(domainId);
+            const validGroups = latestRawGroups.filter(g => !Number.isSafeInteger(Number(g.name)));
+            const validatedInLock = validateMemberInlineUpdate({
+                uid: body.uid,
+                displayName: body.displayName,
+                groups: body.groups,
+            }, {
+                domainOwner: this.domain.owner,
+                actorUid: this.user._id,
+                targetExists: Boolean(targetEntry),
+                targetEntry,
+                validGroupNames: validGroups.map(g => g.name),
+            });
+            if (validatedInLock.ok === false) {
+                return { ok: false as const, error: validatedInLock.error };
+            }
+
+            const nextGroups = validatedInLock.data.groups;
+            const nextGroupSet = new Set(nextGroups);
+            const removedGroups: string[] = [];
+            const remainingGroups: string[] = [];
+
+            for (const group of validGroups) {
+                const hasNow = group.uids.includes(uid);
+                const shouldHave = nextGroupSet.has(group.name);
+                if (hasNow === shouldHave) {
+                    remainingGroups.push(group.name);
+                    continue;
+                }
+                const updatedUids = shouldHave
+                    ? Array.from(new Set([...group.uids, uid]))
+                    : group.uids.filter(id => id !== uid);
+                if (updatedUids.length === 0) {
+                    await deleteDomainGroup(domainId, group.name);
+                    await syncDomainJoinGroup(domainId, { type: 'delete', name: group.name });
+                    removedGroups.push(group.name);
+                } else {
+                    await UserModel.updateGroup(domainId, group.name, updatedUids);
+                    remainingGroups.push(group.name);
+                }
+            }
+
+            remainingGroups.sort((a, b) => a.localeCompare(b, 'zh-CN'));
+            return { ok: true as const, groups: nextGroups, removedGroups, remainingGroups };
+        });
+
+        if (groupOutcome.ok === false) {
+            fail(groupOutcome.error);
+            return;
         }
 
         if (this.request.json) {
@@ -124,7 +174,9 @@ export class MemberInlineUpdateHandler extends Handler {
                 ok: true,
                 uid,
                 displayName,
-                groups: nextGroups,
+                groups: groupOutcome.groups,
+                removedGroups: groupOutcome.removedGroups,
+                remainingGroups: groupOutcome.remainingGroups,
             };
             return;
         }

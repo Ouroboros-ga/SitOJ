@@ -127,6 +127,28 @@ export function splitDateTimeLocal(raw?: string): { date: string; time: string }
     return { date: m[1], time: m[2] };
 }
 
+/**
+ * 解析桥接表单布尔复选框：
+ * - 网页表单（带 formMode === 'web'）未勾选时字段缺失，严格解析为 false；
+ * - 旧版直接 API 调用（无 formMode 标记）字段缺省时沿用向后兼容默认值。
+ */
+export function parseBridgeBooleanFlag(
+    rawValue: unknown,
+    isWebForm: boolean,
+    legacyDefault: boolean,
+): boolean {
+    if (rawValue === undefined) {
+        return isWebForm ? false : legacyDefault;
+    }
+    if (typeof rawValue === 'boolean') return rawValue;
+    if (typeof rawValue === 'number') return rawValue !== 0;
+    if (Array.isArray(rawValue)) {
+        return rawValue.some((item) => parseBridgeBooleanFlag(item, isWebForm, false));
+    }
+    const token = String(rawValue).trim().toLowerCase();
+    return token === '1' || token === 'on' || token === 'true';
+}
+
 export function extractTrainingProblemEntries(
     dag: TrainingNodeLike[] | undefined,
     problemMap: Record<number, ProblemSummary | undefined>,
@@ -412,7 +434,10 @@ export function validateBridgeForm(
         hideScope = input.hideProblems === false ? 'none' : 'all';
     }
     const hideProblems = hideScope !== 'none';
-    const autoHide = input.autoHide !== undefined ? Boolean(input.autoHide) : hideProblems;
+    // 选择「保持原有可见范围 (none)」时强制关闭 autoHide，避免赛后意外公开原私有隐藏题
+    const autoHide = hideScope === 'none'
+        ? false
+        : (input.autoHide !== undefined ? Boolean(input.autoHide) : hideProblems);
 
     return {
         ok: true,

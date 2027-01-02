@@ -236,3 +236,49 @@ export function describeAntiLeakPolicy(options: {
 
     return { importNotice, visibilityNotice, warnings };
 }
+
+/**
+ * 合并作业待自动公开题号：
+ * `(既有 sitojAutoUnhidePids ∪ 本次新增题号) ∩ 保存后的作业题目列表 tdoc.pids`
+ * 确保编辑作业补充题目时不丢失历史待公开题、移除题目时不残留已删题号、拒绝非本作业题号。
+ */
+export function mergeAutoUnhidePids(
+    existingPids: unknown,
+    addedPids: unknown,
+    currentHomeworkPids: unknown,
+): number[] {
+    const parseIds = (raw: unknown): number[] => {
+        const list = Array.isArray(raw)
+            ? raw
+            : typeof raw === 'string'
+                ? raw.split(/[,，\s]+/)
+                : [];
+        const out: number[] = [];
+        for (const item of list) {
+            const n = typeof item === 'number' ? item : Number.parseInt(String(item).trim(), 10);
+            if (Number.isSafeInteger(n) && n > 0) out.push(n);
+        }
+        return out;
+    };
+
+    const allowed = new Set(parseIds(currentHomeworkPids));
+    if (!allowed.size) return [];
+
+    const merged: number[] = [];
+    const seen = new Set<number>();
+    for (const id of [...parseIds(existingPids), ...parseIds(addedPids)]) {
+        if (allowed.has(id) && !seen.has(id)) {
+            seen.add(id);
+            merged.push(id);
+        }
+    }
+    return merged;
+}
+
+/**
+ * 校验是否允许将新引入外部题设为隐藏并在截止后自动公开（必须具备目标团队编辑题目权限）。
+ */
+export function canHideImportedForEvent(canEditProblem: boolean, requestedHide: boolean): boolean {
+    return Boolean(canEditProblem && requestedHide);
+}
+

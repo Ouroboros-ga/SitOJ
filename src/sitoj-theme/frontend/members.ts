@@ -1,4 +1,5 @@
 import { explain, request } from './dom';
+import { showToast } from './sitoj-form-guard';
 
 export function memberTools() {
     const panel = document.querySelector<HTMLElement>('.sj-members');
@@ -116,12 +117,16 @@ export function memberTools() {
                 const res = await request(inlineUpdateUrl, { method: 'POST', body: params }, '暂时无法保存成员资料，请重试。');
                 const updatedName = typeof res.displayName === 'string' ? res.displayName : displayName;
                 const updatedGroups: string[] = Array.isArray(res.groups) ? res.groups : chosenGroups;
+                const removedGroups: string[] = Array.isArray(res.removedGroups) ? res.removedGroups : [];
                 const uname = editingRow.dataset.uname || '';
+                const rowUid = editingRow.dataset.uid || uid;
 
                 editingRow.dataset.displayName = updatedName;
                 editingRow.dataset.memberGroups = JSON.stringify(updatedGroups);
                 const displayEl = editingRow.querySelector<HTMLElement>('[data-member-display]');
                 if (displayEl) displayEl.textContent = updatedName || uname;
+                const metaEl = editingRow.querySelector<HTMLElement>('[data-member-meta]');
+                if (metaEl) metaEl.textContent = `${updatedName ? `${uname} · ` : ''}#${rowUid}`;
                 const groupCell = editingRow.querySelector<HTMLElement>('[data-member-group-cell]');
                 if (groupCell) {
                     groupCell.replaceChildren();
@@ -136,6 +141,31 @@ export function memberTools() {
                         groupCell.textContent = '—';
                     }
                 }
+
+                // 若本次操作清空了某些分组的最后一名成员，同步清理弹窗复选框与顶部筛选下拉，避免再次提交引用已删分组
+                if (removedGroups.length) {
+                    const removedSet = new Set(removedGroups);
+                    dialog.querySelectorAll<HTMLInputElement>('input[name="groups"]').forEach((cb) => {
+                        if (removedSet.has(cb.value)) cb.closest('label')?.remove();
+                    });
+                    const dialogGroupsWrap = dialog.querySelector<HTMLElement>('[data-dialog-groups]');
+                    if (dialogGroupsWrap && !dialogGroupsWrap.querySelector('input[name="groups"]')) {
+                        const note = document.createElement('span');
+                        note.className = 'sj-note';
+                        note.textContent = '当前团队暂无分组，可先前往「管理分组」创建。';
+                        dialogGroupsWrap.replaceChildren(note);
+                    }
+                    if (group) {
+                        if (removedSet.has(group.value)) group.value = '';
+                        Array.from(group.options).forEach((opt) => {
+                            if (removedSet.has(opt.value)) opt.remove();
+                        });
+                    }
+                    showToast(`已保存成员资料，空分组「${removedGroups.join('、')}」已同步移除。`, 'success');
+                } else {
+                    showToast('已保存成员资料。', 'success');
+                }
+
                 rows = Array.from(panel.querySelectorAll<HTMLElement>('tr[data-member]')).map(extractRowData);
                 filter();
                 if (feedback) {

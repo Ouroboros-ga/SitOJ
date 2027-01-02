@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
     extractTrainingProblemEntries,
     isShareAllowed,
+    parseBridgeBooleanFlag,
     planProblemTransfer,
     validateBridgeForm,
 } from '../../src/sitoj-tools/lib/training-bridge';
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(testDir, '../..');
 
 test('extractTrainingProblemEntries deduplicates across chapters while preserving order', () => {
     const dag = [
@@ -193,4 +200,50 @@ test('validateBridgeForm validates contest and homework inputs', () => {
     if (importedOnlyActions[1].action === 'copy_from_origin') {
         assert.equal(importedOnlyActions[1].hidden, true);
     }
+});
+
+test('parseBridgeBooleanFlag distinguishes web unchecked checkboxes from legacy API defaults and hideScope=none disables autoHide', () => {
+    // 网页表单未勾选 -> 严格为 false
+    assert.equal(parseBridgeBooleanFlag(undefined, true, true), false);
+    assert.equal(parseBridgeBooleanFlag('1', true, false), true);
+    assert.equal(parseBridgeBooleanFlag('on', true, false), true);
+    assert.equal(parseBridgeBooleanFlag('0', true, true), false);
+    // 旧直接 API 调用字段缺省 -> 保留兼容默认值
+    assert.equal(parseBridgeBooleanFlag(undefined, false, true), true);
+    assert.equal(parseBridgeBooleanFlag(undefined, false, false), false);
+
+    // hideScope='none' 强制关闭 autoHide，防止赛后意外公开原本隐藏的题目
+    const noHideRes = validateBridgeForm({
+        tid: '65f000000000000000000001',
+        selectedDocIds: ['1001'],
+        targetDomainId: 'c_2026_1',
+        targetType: 'contest',
+        rule: 'acm',
+        title: '公开题练习赛',
+        beginAt: '2026-12-25T14:00',
+        durationHours: '2',
+        hideScope: 'none',
+        autoHide: true,
+        allowViewCode: false,
+    });
+    assert.equal(noHideRes.ok, true);
+    if (noHideRes.ok) {
+        assert.equal(noHideRes.data.hideProblems, false);
+        assert.equal(noHideRes.data.autoHide, false);
+        assert.equal(noHideRes.data.allowViewCode, false);
+    }
+});
+
+test('sitoj-tools bridge SSR state, package peerDependency, and grade-export rate-limit/errors are aligned', () => {
+    const bridgeTpl = readFileSync(resolve(repoRoot, 'src/sitoj-tools/templates/sitoj_training_bridge.html'), 'utf-8');
+    assert.ok(bridgeTpl.includes('name="formMode" value="web"'), '桥接表单应携带 formMode=web 显式标记');
+    assert.ok(bridgeTpl.includes('{% set isHw = draft.targetType == \'homework\' %}'), '桥接页应按目标类型正确输出 SSR hidden/disabled 状态');
+    assert.ok(bridgeTpl.includes("{{ '预览并发布作业' if isHw else '预览并发布比赛' }}"), '桥接页按钮文案应在 SSR 阶段与目标类型一致');
+
+    const toolsPkg = JSON.parse(readFileSync(resolve(repoRoot, 'src/sitoj-tools/package.json'), 'utf-8'));
+    assert.ok(toolsPkg.peerDependencies?.['sitoj-theme'], 'sitoj-tools/package.json 应声明对 sitoj-theme 的配套依赖');
+
+    const toolsIndex = readFileSync(resolve(repoRoot, 'src/sitoj-tools/index.ts'), 'utf-8');
+    assert.ok(toolsIndex.includes("applyRateLimit(this, 'sitoj_grade_export'"), 'GradeExportHandler.post 应接入限流');
+    assert.ok(toolsIndex.includes('autoUnhideCandidates'), 'TrainingBridgeHandler 作业模式应追踪新隐藏题号以支持截止后自动公开');
 });

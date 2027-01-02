@@ -168,12 +168,29 @@
     <section class="sj-card sj-stack">
       <div class="sj-line">
         <h2>教学分组管理</h2>
-        <span class="sj-note">共 {{ groupCards.length }} 个分组 · 布置作业、导出成绩单时可按分组筛选</span>
+        <span class="sj-note">共 {{ groupCards.length }} 个分组 · 每个分组至少包含 1 名成员，清空成员将自动移除空分组</span>
       </div>
-      <form method="post" class="sj-line sj-group-create" data-sitoj-guard="off">
+      <form method="post" class="sj-stack sj-group-create-box" data-group-create-form data-sitoj-guard="off" novalidate>
         <input type="hidden" name="operation" value="create_group">
-        <input type="text" name="groupName" maxlength="32" required placeholder="输入新分组名称，如：1 班、实验 A 组" aria-label="新分组名称">
-        <button type="submit" class="sj-btn primary">新建分组</button>
+        <div class="sj-line sj-group-create">
+          <input type="text" name="groupName" value="{{ groupDraft.groupName or '' }}" maxlength="32" required placeholder="输入新分组名称，如：1 班、实验 A 组" aria-label="新分组名称">
+          <input type="search" placeholder="{{ '按学号、姓名或用户名筛选初始成员' if privateInfo else '按姓名或用户名筛选初始成员' }}" data-group-member-filter aria-label="筛选初始成员">
+          <span class="sj-note" data-group-selected-count>已选 {{ groupDraft.uids.length if groupDraft and groupDraft.uids else 0 }} 人</span>
+          <button type="submit" class="sj-btn primary" {% if not members.length %}disabled{% endif %}>新建分组</button>
+        </div>
+        {% if members.length %}
+          <div class="sj-group-picker-list">
+            {% for m in members %}
+              <label class="sj-group-member-opt" data-member-search="{{ (m.displayName + ' ' + m.uname + ' ' + (m.studentId if privateInfo else '')).toLowerCase() }}">
+                <input type="checkbox" name="uids" value="{{ m.uid }}" {% if groupDraft and groupDraft.uids and groupDraft.uids.includes(m.uid) %}checked{% endif %}>
+                <span><b>{{ m.displayName }}</b> <small>{{ m.uname }}{% if privateInfo and m.studentId %} · {{ m.studentId }}{% endif %} · {{ m.roleLabel }}</small></span>
+              </label>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="sj-note">当前团队尚无已加入成员，请先在「花名册」或「成员管理」添加成员后再创建分组。</p>
+        {% endif %}
+        <div class="sj-feedback" data-group-create-error hidden role="alert"></div>
       </form>
 
       {% if groupCards.length == 0 %}
@@ -231,6 +248,7 @@
                     <p class="sj-note">当前团队暂无可选成员。</p>
                   {% endfor %}
                 </div>
+                <p class="sj-note">若取消全部成员并保存，该空分组将自动移除。</p>
                 <div class="sj-line">
                   <button type="button" class="sj-btn" data-cancel-group-editor>收起</button>
                   <button type="submit" class="sj-btn primary">保存分组成员</button>

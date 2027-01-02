@@ -62,10 +62,14 @@
       </div>
       {% if homework %}
       <div class="sj-fields sj-check-group" data-hw-import-policy hidden>
+        {% if canHide %}
         <label class="sj-wide">
           <input type="checkbox" name="autoHide" checked>
           <span>新引入的外部题目在作业截止前保持隐藏，截止后自动公开（不影响源题库与本团队已有公开题）</span>
         </label>
+        {% else %}
+        <p class="sj-note sj-wide">当前账号缺少编辑题目权限，新引入的外部题目将以公开状态加入当前团队题库。</p>
+        {% endif %}
       </div>
       {% else %}
       <div class="sj-fields sj-check-group">

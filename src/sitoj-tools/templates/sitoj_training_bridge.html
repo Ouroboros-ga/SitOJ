@@ -77,8 +77,11 @@
       </form>
     </section>
 
+    {% set isHw = draft.targetType == 'homework' %}
+    {% set extDaysNum = draft.extensionDays | int if draft.extensionDays else 0 %}
     <form method="post" id="sitoj-bridge-form" class="sj-stack" data-sitoj-guard="off" data-sitoj-submit="native" data-source-domain="{{ domain._id }}" data-groups-by-domain="{{ groupsByDomain | default({}) | json }}" novalidate>
       <input type="hidden" name="tid" value="{{ selectedTid }}">
+      <input type="hidden" name="formMode" value="web">
 
       <section class="sj-card sj-stack">
         <div class="sj-line">
@@ -181,12 +184,12 @@
             <input type="datetime-local" id="sitoj-bridge-begin" name="beginAt" value="{{ draft.beginAt or (draft.beginAtDate + 'T' + draft.beginAtTime if draft.beginAtDate and draft.beginAtTime else '') }}" required>
           </label>
 
-          <label data-bridge-only="contest" for="sitoj-bridge-duration">比赛时长（小时）
-            <input type="number" step="0.5" min="0.5" id="sitoj-bridge-duration" name="durationHours" value="{{ draft.durationHours }}">
+          <label data-bridge-only="contest" for="sitoj-bridge-duration" {% if isHw %}hidden{% endif %}>比赛时长（小时）
+            <input type="number" step="0.5" min="0.5" id="sitoj-bridge-duration" name="durationHours" value="{{ draft.durationHours }}" {% if isHw %}disabled{% endif %}>
           </label>
 
-          <label data-bridge-only="contest" for="sitoj-bridge-rule">比赛赛制
-            <select id="sitoj-bridge-rule" name="rule">
+          <label data-bridge-only="contest" for="sitoj-bridge-rule" {% if isHw %}hidden{% endif %}>比赛赛制
+            <select id="sitoj-bridge-rule" name="rule" {% if isHw %}disabled{% endif %}>
               <option value="acm" {% if draft.rule == 'acm' %}selected{% endif %}>XCPC（ACM）</option>
               <option value="oi" {% if draft.rule == 'oi' %}selected{% endif %}>OI</option>
               <option value="ioi" {% if draft.rule == 'ioi' %}selected{% endif %}>IOI</option>
@@ -195,21 +198,21 @@
             </select>
           </label>
 
-          <label data-bridge-only="contest" for="sitoj-bridge-lock">封榜时间（结束前分钟数，选填）
-            <input type="number" step="1" min="0" id="sitoj-bridge-lock" name="lockMinutes" value="{{ draft.lockMinutes }}" placeholder="留空表示不封榜">
+          <label data-bridge-only="contest" for="sitoj-bridge-lock" {% if isHw %}hidden{% endif %}>封榜时间（结束前分钟数，选填）
+            <input type="number" step="1" min="0" id="sitoj-bridge-lock" name="lockMinutes" value="{{ draft.lockMinutes }}" placeholder="留空表示不封榜" {% if isHw %}disabled{% endif %}>
           </label>
 
-          <label data-bridge-only="homework" for="sitoj-bridge-end" hidden>作业截止时间
-            <input type="datetime-local" id="sitoj-bridge-end" name="endAt" value="{{ draft.endAt or (draft.endAtDate + 'T' + draft.endAtTime if draft.endAtDate and draft.endAtTime else '') }}">
+          <label data-bridge-only="homework" for="sitoj-bridge-end" {% if not isHw %}hidden{% endif %}>作业截止时间
+            <input type="datetime-local" id="sitoj-bridge-end" name="endAt" value="{{ draft.endAt or (draft.endAtDate + 'T' + draft.endAtTime if draft.endAtDate and draft.endAtTime else '') }}" {% if not isHw %}disabled{% endif %}>
           </label>
 
-          <label data-bridge-only="homework" for="sitoj-bridge-ext" hidden>补交天数
-            <input type="number" step="1" min="0" max="365" id="sitoj-bridge-ext" name="extensionDays" value="{{ draft.extensionDays or '0' }}">
+          <label data-bridge-only="homework" for="sitoj-bridge-ext" {% if not isHw %}hidden{% endif %}>补交天数
+            <input type="number" step="1" min="0" max="365" id="sitoj-bridge-ext" name="extensionDays" value="{{ draft.extensionDays or '0' }}" {% if not isHw %}disabled{% endif %}>
             <small>填 0 表示不允许补交</small>
           </label>
 
-          <label data-bridge-late-fraction for="sitoj-bridge-penalty" hidden>补交计分比例
-            <select id="sitoj-bridge-penalty" name="penaltyFraction">
+          <label data-bridge-late-fraction for="sitoj-bridge-penalty" {% if not isHw or extDaysNum <= 0 %}hidden{% endif %}>补交计分比例
+            <select id="sitoj-bridge-penalty" name="penaltyFraction" {% if not isHw or extDaysNum <= 0 %}disabled{% endif %}>
               <option value="1" {% if draft.penaltyFraction == '1' %}selected{% endif %}>按原分计分</option>
               <option value="0.9" {% if draft.penaltyFraction == '0.9' %}selected{% endif %}>按原分的 90% 计分</option>
               <option value="0.8" {% if draft.penaltyFraction == '0.8' %}selected{% endif %}>按原分的 80% 计分</option>
@@ -218,10 +221,10 @@
           </label>
         </div>
 
-        <div class="sj-fields sj-check-group" data-bridge-only="contest">
-          <label><input type="checkbox" name="allowViewCode" value="1" {% if draft.allowViewCode != false %}checked{% endif %}><span>允许赛后查看代码</span></label>
-          <label><input type="checkbox" name="allowPrint" value="1" {% if draft.allowPrint %}checked{% endif %}><span>允许现场打印</span></label>
-          <label><input type="checkbox" name="allowTeam" value="1" {% if draft.allowTeam %}checked{% endif %}><span>允许组队参赛</span></label>
+        <div class="sj-fields sj-check-group" data-bridge-only="contest" {% if isHw %}hidden{% endif %}>
+          <label><input type="checkbox" name="allowViewCode" value="1" {% if draft.allowViewCode != false %}checked{% endif %} {% if isHw %}disabled{% endif %}><span>允许赛后查看代码</span></label>
+          <label><input type="checkbox" name="allowPrint" value="1" {% if draft.allowPrint %}checked{% endif %} {% if isHw %}disabled{% endif %}><span>允许现场打印</span></label>
+          <label><input type="checkbox" name="allowTeam" value="1" {% if draft.allowTeam %}checked{% endif %} {% if isHw %}disabled{% endif %}><span>允许组队参赛</span></label>
         </div>
 
         <div class="sj-fields">
@@ -234,7 +237,7 @@
           </label>
           <div class="sj-check-group sj-align-end">
             <label>
-              <input type="checkbox" name="autoHide" value="1" {% if draft.autoHide != false %}checked{% endif %}>
+              <input type="checkbox" id="sitoj-bridge-autohide" name="autoHide" value="1" {% if draft.autoHide != false and draft.hideScope != 'none' %}checked{% endif %} {% if draft.hideScope == 'none' %}disabled{% endif %}>
               <span>赛后或作业截止后自动公开新隐藏的题目</span>
             </label>
           </div>
@@ -246,7 +249,7 @@
 
         <div class="sj-line sj-tool-actions">
           <button type="button" id="sitoj-bridge-native-btn" class="sj-btn">在三步发布向导中继续</button>
-          <button type="submit" id="sitoj-bridge-submit-btn" class="sj-btn primary">预览并发布比赛</button>
+          <button type="submit" id="sitoj-bridge-submit-btn" class="sj-btn primary">{{ '预览并发布作业' if isHw else '预览并发布比赛' }}</button>
         </div>
         <p class="sj-note">点击「在三步发布向导中继续」可将已选题目与标题直接带入目标团队的统一三步发布向导（支持跨团队继续增减题目与设置分段补交规则）。</p>
       </section>

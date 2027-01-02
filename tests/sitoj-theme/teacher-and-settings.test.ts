@@ -6,17 +6,21 @@ import { fileURLToPath } from 'node:url';
 import {
     buildRoleSummaries,
     buildTeacherSwitchList,
+    filterSafeJoinRoleIds,
     filterValidGroupMemberUids,
     formatLocalDateTimeInput,
     mapTeacherPathForTeamSwitch,
     normalizeSettingsTab,
     parseLocalDateTime,
+    syncJoinGroupAfterMutation,
+    validateGroupCreationInput,
     validateGroupName,
     validateMemberInlineUpdate,
     validateTeamBasicSettings,
     type TeacherTeamCapability,
 } from '../../src/sitoj-theme/lib/teacher-core';
 import { JOIN_METHOD_ALL, JOIN_METHOD_CODE, JOIN_METHOD_NONE } from '../../src/sitoj-theme/lib/teams-core';
+import { registerHooks } from 'node:module';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(testDir, '../..');
@@ -59,6 +63,8 @@ test('mapTeacherPathForTeamSwitch preserves teacher subpages when authorized and
         '/d/c_2026_2/domain/settings?tab=groups',
     );
     assert.equal(mapTeacherPathForTeamSwitch('/d/c_1/homework/create', {}, adminTarget), '/d/c_2026_2/homework/create');
+    assert.equal(mapTeacherPathForTeamSwitch('/d/c_1/problem/import', {}, adminTarget), '/d/c_2026_2/problem/import');
+    assert.equal(mapTeacherPathForTeamSwitch('/d/c_1/problem/import/hydro', {}, adminTarget), '/d/c_2026_2/problem/import/hydro');
     assert.equal(
         mapTeacherPathForTeamSwitch('/d/c_1/homework/65f000000000000000000001/edit', {}, adminTarget),
         '/d/c_2026_2/homework?manage=1&here=1',
@@ -121,13 +127,51 @@ test('validateTeamBasicSettings builds real Hydro _join payloads and enforces ro
         assert.equal(formatLocalDateTimeInput(withCode.data._join?.expire, 480), '2026-10-01T23:59');
     }
 
-    // 拦截 banned 角色、非法邀请码、不存在的分组和非法日期
+    // 拦截 root / banned 角色、非法邀请码、不存在的分组和非法日期
+    const badRoot = validateTeamBasicSettings({
+        name: '测试班',
+        joinMethod: JOIN_METHOD_ALL,
+        joinRole: 'root',
+    }, { validRoleIds: ['default', 'root'], validGroupNames: [] });
+    assert.equal(badRoot.ok, false);
+
     const badRole = validateTeamBasicSettings({
         name: '测试班',
         joinMethod: JOIN_METHOD_ALL,
         joinRole: 'banned',
     }, { validRoleIds: ['default', 'banned'], validGroupNames: [] });
     assert.equal(badRole.ok, false);
+
+    // filterSafeJoinRoleIds 排除 root / guest / banned、含 PERM_EDIT_DOMAIN 角色及超出当前操作者权限的角色
+    const PERM_VIEW = 1n << 0n;
+    const PERM_EDIT_DOMAIN = 1n << 1n;
+    const PERM_CREATE_PROBLEM = 1n << 4n;
+    const PERM_REJUDGE = 1n << 14n;
+    const safeRoles = filterSafeJoinRoleIds([
+        { _id: 'root', perm: PERM_VIEW | PERM_EDIT_DOMAIN | PERM_CREATE_PROBLEM | PERM_REJUDGE },
+        { _id: 'admin', perm: PERM_VIEW | PERM_EDIT_DOMAIN },
+        { _id: 'guest', perm: 0n },
+        { _id: 'banned', perm: 0n },
+        { _id: 'super_setter', perm: PERM_VIEW | PERM_CREATE_PROBLEM | PERM_REJUDGE },
+        { _id: 'student', perm: PERM_VIEW },
+        { _id: 'default', perm: PERM_VIEW },
+    ], {
+        actorPerm: PERM_VIEW | PERM_EDIT_DOMAIN | PERM_CREATE_PROBLEM,
+        isSuperOrOwner: false,
+        permEditDomainBit: PERM_EDIT_DOMAIN,
+    });
+    assert.deepEqual(safeRoles, ['student', 'default']);
+
+    // 分组重命名/删除同步更新 _join.group
+    const joinWithGroup = { method: JOIN_METHOD_CODE, code: 'ABC123', role: 'student', group: '1 班', expire: null };
+    const renamed = syncJoinGroupAfterMutation(joinWithGroup, { type: 'rename', oldName: '1 班', newName: '计科 1 班' });
+    assert.equal(renamed.changed, true);
+    assert.equal(renamed._join?.group, '计科 1 班');
+    const deleted = syncJoinGroupAfterMutation(joinWithGroup, { type: 'delete', name: '1 班' });
+    assert.equal(deleted.changed, true);
+    assert.equal(deleted._join?.group, '');
+    const untouched = syncJoinGroupAfterMutation(joinWithGroup, { type: 'delete', name: '2 班' });
+    assert.equal(untouched.changed, false);
 
     const badCode = validateTeamBasicSettings({
         name: '测试班',
@@ -153,6 +197,32 @@ test('group management and member inline update enforce security boundaries', ()
     assert.equal(validateGroupName('1 班', ['1 班']).ok, false);
 
     assert.deepEqual(filterValidGroupMemberUids(['10', '20', '999', '10', 'abc'], [10, 20, 30]), [10, 20]);
+
+    // HydroOJ 5.1.5 不支持空分组：新建分组必须至少选择 1 名有效成员
+    const emptyCreate = validateGroupCreationInput('1 班', [], {
+        existingNames: [],
+        validDomainMemberUids: [10, 20],
+    });
+    assert.equal(emptyCreate.ok, false);
+    const validCreate = validateGroupCreationInput('1 班', ['10', '999'], {
+        existingNames: ['2 班'],
+        validDomainMemberUids: [10, 20],
+    });
+    assert.equal(validCreate.ok, true);
+    if (validCreate.ok) assert.deepEqual(validCreate.uids, [10]);
+
+    // 禁止对未加入团队（join: false）的记录行内改分组或显示名
+    const notJoined = validateMemberInlineUpdate(
+        { uid: 12, displayName: '未入队', groups: ['1 班'] },
+        {
+            domainOwner: 1,
+            actorUid: 2,
+            targetExists: true,
+            targetEntry: { role: 'default', join: false },
+            validGroupNames: ['1 班'],
+        },
+    );
+    assert.equal(notJoined.ok, false);
 
     // 正常修改成员显示名与分组
     const ok = validateMemberInlineUpdate(
@@ -219,5 +289,52 @@ test('teacher layout eliminates double sidebar nesting and :has(#sitoj-grade-for
     assert.ok(!teachingCss.includes(':has(#sitoj-grade-form)'), 'teaching.css 应彻底移除 :has(#sitoj-grade-form) hack');
     assert.ok(!teachingCss.includes(':has(#sitoj-bridge-form)'), 'teaching.css 应彻底移除 :has(#sitoj-bridge-form) hack');
     assert.ok(settingsHtml.includes('基础信息与入队') && settingsHtml.includes('代码共享规则') && settingsHtml.includes('分组与角色'));
+    assert.ok(settingsHtml.includes('data-group-create-form'), '新建分组应包含初始成员选择器');
     assert.ok(membersHtml.includes('同步花名册') && membersHtml.includes('管理分组') && membersHtml.includes('团队设置'));
+    assert.ok(membersHtml.includes('data-member-meta'), '成员行应标记用户名元数据节点以便行内保存后同步更新');
+
+    const indexSrc = readFileSync(resolve(repoRoot, 'src/sitoj-theme/index.ts'), 'utf-8');
+    assert.ok(!indexSrc.includes("injectUI('DomainManage', 'sitoj_sharing'"), 'DomainManage 不应再重复注入 sitoj_sharing 入口');
+
+    const settingsSrc = readFileSync(resolve(repoRoot, 'src/sitoj-theme/lib/settings.ts'), 'utf-8');
+    assert.ok(settingsSrc.includes('basicDraft'), '基础信息校验失败时应保留用户已填表单草稿');
+
+    const toolsSrc = readFileSync(resolve(repoRoot, 'src/sitoj-theme/frontend/tools.ts'), 'utf-8');
+    assert.ok(toolsSrc.includes("addEventListener('pageshow'"), '花名册防重入锁应监听 pageshow 防止 bfcache 锁死');
+
+    const membersFrontSrc = readFileSync(resolve(repoRoot, 'src/sitoj-theme/frontend/members.ts'), 'utf-8');
+    assert.ok(membersFrontSrc.includes('removedGroups'), '行内移出最后一名成员导致空组删除时应同步移除前端分组选项');
+});
+
+test('withDomainGroupLock serializes concurrent updates per domain to prevent lost updates', async () => {
+    const stub = `
+        export const DomainModel = { get: async () => null, edit: async () => {} };
+        export const UserModel = { updateGroup: async () => {} };
+    `;
+    const reg = registerHooks({
+        resolve(name, context, next) {
+            if (name === 'hydrooj') return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(stub) };
+            return next(name, context);
+        },
+    });
+    try {
+        const { withDomainGroupLock } = await import(`../../src/sitoj-theme/lib/group-lock.ts?t=${Date.now()}`);
+        const trace: string[] = [];
+        const p1 = withDomainGroupLock('course_a', async () => {
+            trace.push('a1-start');
+            await new Promise((r) => setTimeout(r, 25));
+            trace.push('a1-end');
+            return 1;
+        });
+        const p2 = withDomainGroupLock('course_a', async () => {
+            trace.push('a2-start');
+            trace.push('a2-end');
+            return 2;
+        });
+        const results = await Promise.all([p1, p2]);
+        assert.deepEqual(results, [1, 2]);
+        assert.deepEqual(trace, ['a1-start', 'a1-end', 'a2-start', 'a2-end']);
+    } finally {
+        reg.deregister();
+    }
 });
