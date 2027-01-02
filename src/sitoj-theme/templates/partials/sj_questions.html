@@ -1,0 +1,38 @@
+{% import "components/contest.html" as contest with context %}
+<section id="questions" class="sj-card sj-rules">
+  <h2>{{ '发布全体公告' if questions.manage else '赛时答疑' }}</h2>
+  {% if questions.manage or questions.ask %}
+    <form method="post" class="sj-stack">
+      <input type="hidden" name="operation" value="clarification">
+      <label>主题<select name="subject"><option value="0">一般问题</option><option value="-1">技术问题</option>
+        {% for pid in tdoc.pids %}<option value="{{ pid }}">{{ utils.getAlphabeticId(loop.index0) }}. {{ pdict[pid].title }}</option>{% endfor %}
+      </select></label>
+      <label>{{ '所有参赛者可见' if questions.manage else '向裁判提问' }}<textarea name="content" rows="4" required data-markdown></textarea></label>
+      <div><button class="sj-btn primary" type="submit">{{ '发布公告' if questions.manage else '提交问题' }}</button></div>
+    </form>
+  {% endif %}
+</section>
+{% for doc in tcdocs %}
+<article class="sj-card sj-question" id="clarification_{{ doc._id }}">
+  <header class="sj-line">
+    <h2><span class="sj-status{% if not doc.owner %} is-open{% endif %}">{{ '全体公告' if not doc.owner else ('选手提问' if questions.manage else '个人提问') }}</span>
+    {{ contest.render_clarification_subject(tdoc,pdict,doc.subject) }}</h2>
+    <span class="sj-summary">{% if doc.owner and questions.manage %}{{ udict[doc.owner].uname }} · {% endif %}{{ datetimeSpan(doc._id)|safe }}</span>
+  </header>
+  <div class="typo richmedia" data-emoji-enabled>{{ doc.content|markdown|safe }}</div>
+  {% for answer in doc.reply %}<section class="sj-answer">
+    <strong>裁判回复</strong>　{{ datetimeSpan(answer._id)|safe }}
+    <div class="typo richmedia" data-emoji-enabled>{{ answer.content|markdown|safe }}</div>
+  </section>{% endfor %}
+  {% if questions.manage and doc.owner %}
+    <details class="sj-rules"><summary>回复提问</summary>
+      <form method="post">
+        <input type="hidden" name="operation" value="clarification"><input type="hidden" name="did" value="{{ doc._id }}">
+        <input type="hidden" name="subject" value="{{ doc.subject }}">
+        <label>回复内容<textarea name="content" rows="3" required></textarea></label>
+        <button class="sj-btn primary" type="submit">发送回复</button>
+      </form>
+    </details>
+  {% endif %}
+</article>
+{% else %}<div class="sj-card sj-empty">暂无公告或提问</div>{% endfor %}

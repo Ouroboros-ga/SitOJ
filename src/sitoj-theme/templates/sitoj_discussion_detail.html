@@ -1,0 +1,7 @@
+{% extends "discussion_detail.html" %}
+{% block content %}
+<div class="sj sj-reading sj-discussion-detail">
+  <a class="sj-reading-back" href="{{ url('discussion_main') }}">‹　全部讨论</a>
+  {{ super() }}
+</div>
+{% endblock %}

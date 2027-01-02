@@ -1,3 +1,4 @@
+import { initScoreboard } from './secondary';
 import { initFrame } from './frame';
 import { initPortal } from './portal';
 import { initSitOjFormGuard } from './sitoj-form-guard';
@@ -58,6 +59,7 @@ export function initSitOjBranding(): void {
 function initSitOjFrontend(): void {
     initSitOjBranding();
     initFrame();
+    initScoreboard();
     initSitOjFormGuard();
     initSitOjUxHelper();
     initPortal();

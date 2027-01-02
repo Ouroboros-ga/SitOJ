@@ -1,3 +1,4 @@
+import { discussionAccess } from './secondary-core';
 import { ContestModel, Handler, PERM, PRIV, SettingModel, STATUS } from 'hydrooj';
 import { canReviewCode, scopeFor } from './sharing';
 import {
@@ -96,8 +97,9 @@ export function buildEditorContext(h: Handler, samples: SampleCase[] = []): Edit
         && ContestModel.canShowScoreboard.call(h, tdoc));
     const canShare = h.user.hasPerm(PERM.PERM_VIEW_RECORD) && canSee
         && (scope.open || canReviewCode(h, mode === 'contest' ? tdoc : undefined));
-    const canRead = !tdoc && (h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION)
-        || (h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION_ACCEPT) && psdoc?.status === STATUS.STATUS_ACCEPTED));
+    const access = discussionAccess(!!tdoc, psdoc?.status === STATUS.STATUS_ACCEPTED,
+        h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION), h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION_ACCEPT),
+        h.user.hasPerm(PERM.PERM_VIEW_DISCUSSION));
 
     return {
         pid,
@@ -109,8 +111,8 @@ export function buildEditorContext(h: Handler, samples: SampleCase[] = []): Edit
         originLabel: tdoc ? (hw ? '作业' : '比赛') : link ? '题单' : '题库',
         source: mode === 'correction' ? '赛后补题' : tdoc?.title || (h.domain._id === 'system' ? '公开练习' : h.domain.name),
         draftScope: String(tdoc?.docId || (link && plan) || ''),
-        solution: canRead ? h.url('problem_solution', { pid }) : '',
-        discussion: !tdoc && h.user.hasPerm(PERM.PERM_VIEW_DISCUSSION)
+        solution: access.solution ? h.url('problem_solution', { pid }) : '',
+        discussion: access.discussion
             ? h.url('discussion_node', { type: 'problem', name: pid }) : '',
         history: tdoc && mode === 'correction' && ContestModel.canShowScoreboard.call(h, tdoc)
             && ContestModel.canShowSelfRecord.call(h, tdoc)
@@ -193,6 +195,13 @@ export function problemPage(h: Handler): boolean {
     const primaryActions: ProblemActionItem[] = [];
     const menuActions: ProblemActionItem[] = [];
 
+    if (!editorData) {
+        const access = discussionAccess(!!tdoc, psdoc?.status === STATUS.STATUS_ACCEPTED,
+            h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION), h.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION_ACCEPT),
+            h.user.hasPerm(PERM.PERM_VIEW_DISCUSSION));
+        if (access.solution) primaryActions.push({ label: '题解', href: h.url('problem_solution', { pid }) });
+        if (access.discussion) primaryActions.push({ label: '讨论', href: h.url('discussion_node', { type: 'problem', name: pid }) });
+    }
     if (canViewStat) {
         primaryActions.push({ label: '题目统计', href: h.url('problem_statistics', { pid }) });
     }
@@ -288,7 +297,7 @@ export function problemPage(h: Handler): boolean {
         primaryActions,
         menuActions,
         hasEditor: !!editorData,
-        loginHref: h.url('user_login', { query: { redirect: h.request.originalUrl || h.url('problem_detail', { pid }) } }),
+        loginHref: h.url('user_login', { query: { redirect: h.url('problem_detail', { pid, query: h.request.query }) } }),
         submitHref: h.url('problem_submit', { pid, query: mode === 'contest' && tdoc ? { tid: tdoc.docId } : {} }),
         contestLockedHint,
         canSeeMine: !!editorData?.mine,

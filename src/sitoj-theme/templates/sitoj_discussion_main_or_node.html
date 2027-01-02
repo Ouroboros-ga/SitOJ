@@ -1,0 +1,10 @@
+{% extends "discussion_main_or_node.html" %}
+{% block content %}
+<div class="sj sj-reading sj-discussion-main-or-node">
+  <nav class="sj-tabs" aria-label="讨论列表">
+    <a href="{{ url('discussion_main') }}" {% if not vnode._id %}aria-current="page"{% endif %}>全部讨论</a>
+    {% if vnode._id %}<a aria-current="page" href="{{ url('discussion_node',type=model.discussion.typeDisplay[vnode.type],name=vnode.id) }}">{{ vnode.title }}</a>{% endif %}
+  </nav>
+  {{ super() }}
+</div>
+{% endblock %}
