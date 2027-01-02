@@ -36,22 +36,27 @@ before(async () => {
     await users.create('teacher@example.org', 'teacher', 'local-only', 2);
     for (const id of ['system', 'alpha', 'beta']) await domains.add(id, 2, id, '');
     await domains.addRole('alpha', 'guest', 0n);
+    app.plugin(hydro.SettingService);
+    app.plugin(hydro.SettingModel.SettingModelService);
+    await new Promise(resolve => app.inject(['setting', 'model:setting'], () => { resolve(); }));
     const ctx = {
+        Connection() {},
         db, on: app.on.bind(app), injectUI() {}, inject() {},
         Route(name, path, Handler) { routes.set(path, { name, Handler }); },
     };
+    for (const name of ['record', 'problem', 'training']) await require('hydrooj/src/handler/' + name).apply(ctx);
     await require('../../src/sitoj-theme/index.ts').apply(ctx);
     await require('../../src/sitoj-tools/index.ts').apply(ctx);
 });
 
-async function request(path, { domainId = 'alpha', uid = 2, body, query = {}, json = false, ip = '127.0.0.1' } = {}) {
+async function request(path, { domainId = 'alpha', uid = 2, body, query = {}, params = {}, json = false, ip = '127.0.0.1' } = {}) {
     const { Handler = hydro.Handler } = routes.get(path) || {};
     const domain = await hydro.DomainModel.get(domainId);
-    const user = await hydro.UserModel.getById(domainId, uid);
+    const user = await (await hydro.UserModel.getById(domainId, uid)).private();
     const h = new Handler({ session: {}, HydroContext: {
-        args: { ...query, ...body, domainId }, request: { path, query, json, body: body || {}, ip, method: body ? 'post' : 'get', headers: {} },
+        args: { ...params, ...query, ...body, domainId }, request: { path, params, query, json, body: body || {}, ip, method: body ? 'post' : 'get', headers: {} },
         response: { body: {} }, UiContext: {},
-    } }, app);
+    } }, app.extend({ domain }));
     return Object.assign(h, {
         user, domain, translate: key => key,
         checkPerm(...bits) { if (!user.hasPerm(...bits)) throw new hydro.PermissionError(...bits); },
@@ -64,7 +69,8 @@ async function request(path, { domainId = 'alpha', uid = 2, body, query = {}, js
             const prefix = target === 'system' ? '' : '/d/' + target;
             const route = [...routes].find(([, route]) => route.name === name)?.[0];
             const suffix = new URLSearchParams(args.query).toString();
-            return prefix + (route || '/' + ({ homepage: '', user_register: 'register' }[name] ?? name)) + (suffix ? '?' + suffix : '');
+            const path = route?.replace(/:(\w+)/g, (_, field) => encodeURIComponent(args[field]));
+            return prefix + (path || '/' + ({ homepage: '', user_register: 'register' }[name] ?? name)) + (suffix ? '?' + suffix : '');
         },
     });
 }
