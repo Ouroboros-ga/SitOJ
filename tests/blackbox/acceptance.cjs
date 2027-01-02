@@ -503,6 +503,42 @@ test('D · 从本团队、总题库或题单选题，分页总数覆盖末页，
     assert.deepEqual(copy.reference, { domainId: 'system', pid: 1 });
 });
 
+async function restrictedCourse(source, target) {
+    const { DomainModel: teams, UserModel: users, ProblemModel: problems, PERM } = api;
+    const uid = await users.create(source + '@example.org', source, 'local-only');
+    await teams.add(source, uid, '来源', '');
+    await teams.add(target, 2, '课程', '');
+    await teams.edit(source, { share: target });
+    await teams.addRole(target, 'publisher', PERM.PERM_DEFAULT | PERM.PERM_CREATE_PROBLEM
+        | PERM.PERM_CREATE_HOMEWORK | PERM.PERM_CREATE_CONTEST);
+    await teams.setUserRole(target, uid, 'publisher', true);
+    await problems.add(source, '', '新题', '公开', 2);
+    await problems.add(source, '', '共享练习', '公开', 2);
+    await problems.addWithId(target, 87321, '', '保留题', '', 2);
+    const hidden = await problems.copy(source, 2, target, 'XARCHIVE', true);
+    return { uid, hidden };
+}
+
+test('D · 外部选题预览与确认均拒绝不可见副本，获授维护权后复用原题', async () => {
+    const source = 'publishfrom';
+    const target = 'publishto';
+    const { uid, hidden } = await restrictedCourse(source, target);
+    const send = async (mode, items) => (await visit(resolve, { uid, domainId: target, body: { mode, items } })).response;
+    const items = [1, 2].map(docId => ({ sourceDomainId: source, docId }));
+    assert.equal((await send('preview', [{ docId: hidden }])).status, 400);
+    const preview = await send('preview', items);
+    const commit = await send('commit', items);
+    for (const response of [preview, commit]) {
+        assert.equal(response.status, 403);
+        assert.match(response.body.error.message, /无权|权限/);
+        assert.doesNotMatch(JSON.stringify(response.body), /87322|XARCHIVE/);
+    }
+    assert.equal(await api.ProblemModel.count(target, {}), 2);
+    await api.ProblemModel.edit(target, hidden, { maintainer: [uid] });
+    assert.equal((await send('preview', items)).body.items[1].targetDocId, hidden);
+    assert.deepEqual((await send('commit', [items[1]])).body.resolvedPids, [hidden]);
+});
+
 test('D · 无脚本题单转换直接发布作业，再转比赛复用同一引用，取消公开和互看均生效', async t => {
     const { DomainModel: teams, ProblemModel: problems, TrainingModel: training, ContestModel: contests } = api;
     const path = '/domain/training-to-contest';
