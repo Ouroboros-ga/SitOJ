@@ -1,5 +1,5 @@
 import { authorSession, type authorTarget, composeSample, configYaml, nextCase } from '../lib/author-core';
-import { type DataFile, matchesSnapshot, pendingRemovals, type Snapshot, updateSnapshot } from '../lib/author-data';
+import { configStamp, type DataFile, matchesSnapshot, pendingRemovals, saveTestData, type Snapshot } from '../lib/author-data';
 import { beginnerDiagnosis } from '../lib/workspace-core';
 import { pending, verdict } from '../lib/verdict';
 import { element, explain, link, request } from './dom';
@@ -8,7 +8,8 @@ export interface Authoring {
     files: string;
     plan: string;
     sample: { input: string; output: string; raw: string };
-    existing: { name: string; size: number }[];
+    existing: DataFile[];
+    yaml: string | null;
     read: boolean;
     preview: string;
     assign: string;
@@ -74,7 +75,19 @@ export function author(data: Authoring) {
     };
     const session = authorSession(location.origin, data.files);
     const configValue = () => configYaml(value('ms'), value('mb'), value('comparison'));
-    let saved: Snapshot = { files: data.existing, yaml: '', count: 0 };
+    // Recovery reads merge the file list but never silently adopt an external config.
+    let saved: Snapshot = { files: data.existing, yaml: data.yaml, count: 0 };
+    const deleting = new Set<string>();
+    const fileRows = new Map<string, HTMLElement>();
+    const lockDeleting = (names: string[]) => {
+        deleting.clear();
+        names.forEach(name => deleting.add(name));
+        for (const [name, row] of fileRows) {
+            for (const control of row.querySelectorAll<HTMLInputElement>('button,textarea')) {
+                control.disabled = deleting.has(name);
+            }
+        }
+    };
     const discarded = new Set<string>();
     const existing = get('[data-existing]');
     const removals = new Set<string>();
@@ -82,6 +95,7 @@ export function author(data: Authoring) {
     const names = new Set(data.existing.map(f => f.name));
     const showFiles = (files: Authoring['existing'], local = new Map<string, string>()) => {
         existing.replaceChildren();
+        fileRows.clear();
         edits.clear();
         const pending = pendingRemovals(files, removals, discarded);
         removals.clear();
@@ -96,10 +110,12 @@ export function author(data: Authoring) {
                 continue;
             }
             const row = element('details', '');
+            fileRows.set(name, row);
             row.append(element('summary', name + ' · ' + Math.ceil(size / 1024) + ' KB'));
             const remove = element('button', '移除文件', 'sj-btn');
             remove.type = 'button';
             remove.onclick = () => {
+                if (deleting.has(name)) return;
                 if (!removals.delete(name)) removals.add(name);
                 remove.textContent = removals.has(name) ? '撤销移除' : '移除文件';
                 row.querySelector('summary')!.textContent = name + (removals.has(name) ? ' · 待移除' : '');
@@ -130,6 +146,7 @@ export function author(data: Authoring) {
                     try {
                         const file = await request(url.href);
                         if (typeof file.text !== 'string') throw new Error('请使用同名文件替换。');
+                        if (deleting.has(name) || !edit.isConnected) return;
                         const area = editor(file.text);
                         edit.replaceWith(area);
                         area.focus();
@@ -212,7 +229,9 @@ export function author(data: Authoring) {
     const post = (url: string, body: FormData | URLSearchParams, hint: string) => {
         body.set('formMode', 'web');
         body.set('sjAuthor', '1');
-        return request(url, { method: 'POST', body, headers: { 'X-SitOJ-Author': '1' } }, hint);
+        const signal = body instanceof FormData && body.has('file') && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(180000) : undefined;
+        return request(url, { method: 'POST', body, signal, headers: { 'X-SitOJ-Author': '1' } }, hint);
     };
     const progress = (msg: string, record = '') => {
         result.hidden = false;
@@ -241,7 +260,6 @@ export function author(data: Authoring) {
         return post(data.plan, body, '无法核对测试文件，请稍后重试。');
     };
     const reconcile = (snapshot: Snapshot, committed?: Map<string, string>, replaced: string[] = []) => {
-        saved = snapshot;
         const local = new Map(committed);
         const dirty = new Set(edits.keys());
         for (const area of existing.querySelectorAll<HTMLTextAreaElement>('textarea')) {
@@ -252,7 +270,7 @@ export function author(data: Authoring) {
             field('files').value = '';
             list.replaceChildren();
         }
-        showFiles(saved.files, local);
+        showFiles(snapshot.files, local);
         discarded.clear();
         if (!committed) {
             for (const area of existing.querySelectorAll<HTMLTextAreaElement>('textarea')) {
@@ -309,58 +327,53 @@ export function author(data: Authoring) {
             const zip = files.find(f => /\.zip$/i.test(f.name));
             const manual = files.filter(f => f !== zip).map(f => f.name);
             const before = await plan(manual, deleted, zip);
-            unchanged();
-            if (before.issue && (check || files.length)) throw new Error(before.issue);
-            if (check && !before.count) throw new Error('请添加测试点或上传数据包。');
-            if ((yaml === null) !== (before.yaml === null)) throw new Error('评测配置已变更，请先刷新页面核对。');
-            saved = before;
+            if (before.issue) throw new Error(before.issue);
             const configName = before.files.find(f => /^config\.ya?ml$/.test(f.name))?.name || 'config.yaml';
-            if (yaml && yaml !== saved.yaml) files.unshift(new File([yaml], configName));
+            if (yaml && yaml !== before.yaml) files.unshift(new File([yaml], configName));
             const entries = (f: File) => f === zip ? before.archive : [{ name: f.name, size: f.size }];
             const incoming = files.flatMap(entries);
-            const expected = updateSnapshot(saved, incoming, deleted, yaml);
             if (deleted.length && !confirm('保存后将移除 ' + deleted.length + ' 个文件，继续吗？')) return;
             const entry = { name: 'zh.md', lang: 'zh', ...data.entry, content };
             const body = new URLSearchParams({ pid, title: value('title'), content: JSON.stringify([entry]),
                 tag: value('tag'), difficulty: value('difficulty'), hidden: field('hidden').checked ? 'on' : 'off' });
-            syncing = true;
-            for (const group of list.querySelectorAll<HTMLElement>('[data-id]')) {
-                if (local.has(group.dataset.id + '.in')) group.dataset.saving = '1';
-            }
-            const target = await session.save(form.action,
-                url => post(url, body, '保存失败，请核对题目编号和题面。'),
-                async url => (await request(url)).pdoc?.docId, remember);
-            for (const [i, file] of files.entries()) {
-                unchanged();
-                progress('题面已保存 · 正在上传 ' + file.name + '（' + (i + 1) + '/' + files.length + '）');
-                const upload = new FormData();
-                upload.set('operation', 'upload_file');
-                upload.set('type', 'testdata');
-                upload.set('filename', file.name.replace(/\.zip$/i, '.zip'));
-                upload.set('file', file);
-                if (file === zip) upload.set('manual', JSON.stringify(manual));
-                await post(target.files, upload, file.name + ' 上传未完成，请检查文件大小和格式。ZIP 根目录只放输入和输出文件。');
-                saved = updateSnapshot(saved, entries(file), [], file.name === configName ? yaml : saved.yaml);
-            }
-            unchanged();
-            if (deleted.length) {
-                const remove = new URLSearchParams({ operation: 'delete_files', type: 'testdata' });
-                deleted.forEach(name => remove.append('files', name));
-                await post(target.files, remove, '移除未完成，请核对文件清单后重试。');
-                saved = updateSnapshot(saved, [], deleted);
-            }
-            const actual = await plan();
-            if (!matchesSnapshot(expected, actual) || !matchesSnapshot(saved, actual)) {
-                throw new Error('服务器上的评测配置或文件清单与本次保存不一致，请核对后重试。');
-            }
-            unchanged();
+            const { target, actual } = await saveTestData(saved, before, {
+                check, yaml, deleted, unchanged, read: plan,
+                uploads: files.map(file => ({ file, entries: entries(file), config: file.name === configName })),
+                committed: state => { saved = state; },
+                save: async () => {
+                    syncing = true;
+                    for (const group of list.querySelectorAll<HTMLElement>('[data-id]')) {
+                        if (local.has(group.dataset.id + '.in')) group.dataset.saving = '1';
+                    }
+                    return await session.save(form.action,
+                        url => post(url, body, '保存失败，请核对题目编号和题面。'),
+                        async url => (await request(url)).pdoc?.docId, remember);
+                },
+                upload: async (target, file, i) => {
+                    progress('题面已保存 · 正在上传 ' + file.name + '（' + (i + 1) + '/' + files.length + '）');
+                    const upload = new FormData();
+                    upload.set('operation', 'upload_file');
+                    upload.set('type', 'testdata');
+                    upload.set('filename', file.name.replace(/\.zip$/i, '.zip'));
+                    upload.set('file', file);
+                    if (file === zip) upload.set('manual', JSON.stringify(manual));
+                    if (file.name === configName) upload.set('configBase', configStamp(before));
+                    const result = await post(target.files, upload, file.name === configName
+                        ? '评测配置已变更或未能写入，请刷新页面核对。'
+                        : file.name + ' 上传未完成或内容不一致，请核对后重试。');
+                    return result.sjUploaded;
+                },
+                remove: async (target, names) => {
+                    lockDeleting(names);
+                    const remove = new URLSearchParams({ operation: 'delete_files', type: 'testdata' });
+                    names.forEach(name => remove.append('files', name));
+                    await post(target.files, remove, '移除未完成，请核对文件清单后重试。');
+                },
+            });
             reconcile(actual, local, incoming.map(f => f.name));
             syncing = false;
             progress('已保存题面与测试数据');
             if (!check) return;
-            if (actual.issue || !actual.count || actual.count !== before.count) {
-                throw new Error(actual.issue || '测试点数量发生变化，请核对后重试。');
-            }
             const sent = await post(target.submit, program, '提交未完成，请检查参考程序和语言。');
             if (!sent.url) throw new Error('请在提交记录中核对评测结果。');
             const record = new URL(sent.url, location.origin);
@@ -402,6 +415,7 @@ export function author(data: Authoring) {
             if (!result.hidden && !result.querySelector('a + a')) progress('操作未完成 · 已保留填写内容');
             showError(explain(err, '操作未完成，请核对题库与提交记录。'));
         } finally {
+            lockDeleting([]);
             busy = false;
             actions.forEach(b => b.disabled = false);
         }

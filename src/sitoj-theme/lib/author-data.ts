@@ -1,4 +1,4 @@
-export type DataFile = { name: string; size: number; etag?: string };
+export type DataFile = { name: string; size: number; etag?: string; lastModified?: string };
 export type Snapshot = { files: DataFile[]; yaml: string | null; count: number; issue?: string };
 
 export function canStartAuthor(view: boolean, self: boolean, edit: boolean) {
@@ -15,10 +15,61 @@ export function updateSnapshot(before: Snapshot, uploaded: DataFile[], deleted: 
 export function matchesSnapshot(expected: Snapshot, actual: Snapshot) {
     if (expected.yaml !== actual.yaml || expected.files.length !== actual.files.length) return false;
     const files = new Map(actual.files.map(f => [f.name, f]));
-    return files.size === actual.files.length && expected.files.every(({ name, size, etag }) => {
+    return files.size === actual.files.length && expected.files.every(({ name, size, etag, lastModified }) => {
         const current = files.get(name);
-        return current?.size === size && (!etag || etag === current.etag);
+        return current?.size === size && etag === current.etag && lastModified === current.lastModified;
     });
+}
+
+export function configStamp(snapshot: Pick<Snapshot, 'files' | 'yaml'>) {
+    return JSON.stringify([snapshot.yaml, snapshot.files.filter(f => /^config\.(ini|ya?ml)$/i.test(f.name))
+        .map(f => [f.name, f.size, f.etag, f.lastModified])]);
+}
+
+type Upload = { file: File; entries: DataFile[]; config?: boolean };
+export async function saveTestData<T extends Snapshot, Target>(baseline: Snapshot, before: T, options: {
+    check: boolean; yaml: string | null; uploads: Upload[]; deleted: string[];
+    unchanged(): void;
+    save(): Promise<Target>;
+    upload(target: Target, file: File, index: number): Promise<DataFile[]>;
+    remove(target: Target, names: string[]): Promise<void>;
+    read(): Promise<T>;
+    committed(state: Snapshot): void;
+}) {
+    const { check, yaml, uploads, deleted, unchanged } = options;
+    unchanged();
+    if (before.issue) throw new Error(before.issue);
+    if (check && !before.count) throw new Error('请添加测试点或上传数据包。');
+    if (configStamp(baseline) !== configStamp(before) || (yaml === null) !== (before.yaml === null)) {
+        throw new Error('其他窗口已修改评测配置，请先保留草稿并刷新页面核对。');
+    }
+    const target = await options.save();
+    let expected: Snapshot = before;
+    for (const [index, { file, entries, config }] of uploads.entries()) {
+        unchanged();
+        const receipt = await options.upload(target, file, index);
+        const sizes = new Map(entries.map(f => [f.name, f.size]));
+        if (!Array.isArray(receipt) || receipt.length !== sizes.size
+            || receipt.some(f => sizes.get(f.name) !== f.size || !sizes.delete(f.name) || !(f.etag || f.lastModified))) {
+            throw new Error('无法确认上传文件的版本，请核对后重试。');
+        }
+        expected = updateSnapshot(expected, receipt, [], config ? yaml : expected.yaml);
+        options.committed(expected);
+    }
+    unchanged();
+    if (deleted.length) {
+        await options.remove(target, deleted);
+        expected = updateSnapshot(expected, [], deleted);
+        options.committed(expected);
+    }
+    const actual = await options.read();
+    unchanged();
+    if (actual.issue) throw new Error(actual.issue);
+    if (!matchesSnapshot(expected, actual) || actual.yaml !== yaml || actual.count !== before.count) {
+        throw new Error('服务器上的评测配置或测试数据已变化，请核对后重试。');
+    }
+    options.committed(actual);
+    return { actual, target };
 }
 
 // A manual row removed while a request is in flight may already exist on disk.
@@ -46,6 +97,11 @@ export function caseIssue(names: string[], cases: Case[], automatic: boolean) {
     return conflicts.size ? '以下文件未配对、未使用或有冲突，请核对编号、扩展名与配置：' + [...conflicts].join('、') : '';
 }
 
+export function exactFilename(name: string, hydro: readonly [(v: string) => string, (v: string) => boolean, ...unknown[]],
+    sanitize: (name: string) => string) {
+    return hydro[1](name) && hydro[0](name) === name ? sanitize(name) : '';
+}
+
 export function validateNames(names: string[], sanitize: (name: string) => string) {
     const used = new Set<string>();
     for (const name of names) {
@@ -65,7 +121,8 @@ type Entry = {
     getData?: (sink: WritableStream<Uint8Array>, options: { checkSignature: boolean; useWebWorkers: boolean }) => Promise<unknown>;
 };
 export async function inspectArchive(entries: AsyncIterable<Entry>, manual: string[],
-    sanitize: (name: string) => string, limits = zipLimits) {
+    sanitize: (name: string) => string, limits = zipLimits,
+    onChunk?: (name: string, chunk: Uint8Array) => void) {
     const files: DataFile[] = [];
     const items: Entry[] = [];
     let declared = 0;
@@ -82,11 +139,13 @@ export async function inspectArchive(entries: AsyncIterable<Entry>, manual: stri
     let total = 0;
     for (const entry of items) {
         let size = 0;
+        onChunk?.(entry.filename, new Uint8Array());
         await entry.getData!(new WritableStream<Uint8Array>({
             write(chunk) {
                 size += chunk.byteLength;
                 total += chunk.byteLength;
                 if (total > limits.bytes) throw tooLarge();
+                onChunk?.(entry.filename, chunk);
             },
         }), { checkSignature: true, useWebWorkers: false });
         if (size !== entry.uncompressedSize) throw new Error('ZIP 内文件大小不一致：' + entry.filename);

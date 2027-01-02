@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-    canStartAuthor, caseIssue, inspectArchive, matchesSnapshot, pendingRemovals, updateSnapshot, validateNames,
+    canStartAuthor, caseIssue, exactFilename, inspectArchive, saveTestData, matchesSnapshot, pendingRemovals, updateSnapshot, validateNames,
 } from '../../src/sitoj-theme/lib/author-data.ts';
 
 const read = (name: string) => readFileSync('src/sitoj-theme/' + name, 'utf8');
@@ -20,8 +20,7 @@ test('all retained and incoming files must participate in the Hydro case project
     assert.equal(caseIssue(['1.in'], [{ input: '1.in', output: '/dev/null' }], true), '');
     assert.match(caseIssue(names, [{ input: '1.in', output: 'missing.out' }], false), /missing\.out/);
     const source = read('frontend/author.ts');
-    assert.ok(source.indexOf('before.issue') < source.indexOf('await session.save'));
-    assert.ok(source.indexOf('actual.issue') < source.indexOf('post(target.submit'));
+    assert.ok(source.indexOf('await saveTestData') < source.indexOf('post(target.submit'));
 });
 
 test('configuration rollback, partial case writes and in-flight removals survive a failed request', () => {
@@ -33,14 +32,14 @@ test('configuration rollback, partial case writes and in-flight removals survive
     assert.deepEqual(pendingRemovals(partial.files, new Set(['gone.in']), ['1.in', '1.out']), ['1.in']);
     assert.ok(!matchesSnapshot(b, partial));
     const rolledBack = updateSnapshot(partial, [{ name: 'config.yaml', size: 20 }], ['1.in'], 'A');
-    assert.ok(matchesSnapshot(rolledBack, a));
+    assert.ok(!matchesSnapshot(rolledBack, a));
+    assert.ok(matchesSnapshot(rolledBack, { ...a, files: [{ name: 'config.yaml', size: 20 }] }));
     assert.ok(!matchesSnapshot(a, { ...a, files: [{ ...a.files[0], etag: 'unexpected' }] }));
     const js = read('frontend/author.ts');
     assert.match(js, /form.addEventListener\('click'[\s\S]*?capture: true/);
     assert.match(js, /version !== revision \|\| discarded.size/);
-    assert.match(js, /await post\(target.files, upload[^\n]+\n\s*saved = updateSnapshot/);
+    assert.match(js, /lockDeleting\(names\)[\s\S]*post\(target.files, remove[\s\S]*finally \{\s*lockDeleting\(\[\]\)/);
     assert.match(js, /if \(syncing && session.target\)[\s\S]*reconcile\(await plan\(\)\)/);
-    assert.match(js, /!matchesSnapshot\(expected, actual\)[\s\S]*post\(target.submit/);
 });
 
 const sanitize = (name: string) => name.replace(/[?:]/g, '');
@@ -79,4 +78,90 @@ test('a create-only role uses the native editor and cannot start a multi-step sa
     assert.equal(canStartAuthor(true, false, true), true);
     assert.match(read('lib/author.ts'), /handler\/before\/ProblemCreate#post[\s\S]*!canCreateAndEdit\(h\)/);
     assert.match(read('lib/author.ts'), /!p && !canCreateAndEdit\(h\)/);
+});
+test('ZIP, direct file names and deletions refuse Hydro-invalid and renamed filenames', async () => {
+    const filename = (name: string) => exactFilename(name, [v => v.normalize('NFKC'), v => !v.includes('#')], sanitize);
+    for (const name of ['1-a#.in', '2-Ａ.in']) {
+        assert.throws(() => validateNames([name], filename), /文件名无效/);
+        await assert.rejects(inspectArchive(archive([name, 1]), [], filename), /文件名无效/);
+    }
+    assert.equal(filename('2-A.in'), '2-A.in');
+    const server = read('lib/author.ts');
+    assert.match(server, /validateNames\(removed, hydroFilename\)/);
+    assert.match(server, /delete_files[\s\S]*validateNames\(Array.isArray\(files\)[^\n]+hydroFilename/);
+    assert.match(server, /inspectArchive\(zip.getEntriesGenerator\(\), manual, hydroFilename/);
+});
+
+const initial = { yaml: 'time: 1000ms', count: 2, files: [
+    { name: 'config.yaml', size: 12, etag: 'v1' }, { name: '2.in', size: 3, etag: 'in1' },
+    { name: '2.out', size: 2, etag: 'out1' },
+] };
+function workflow(overrides = {}) {
+    const log: string[] = [];
+    const options = {
+        yaml: initial.yaml, deleted: [] as string[], uploads: [] as any[], check: false,
+        unchanged() {}, committed() { log.push('commit'); },
+        async save() { log.push('save'); return 'target'; },
+        async upload() { log.push('upload'); return []; },
+        async remove() { log.push('delete'); },
+        async read() { log.push('read'); return initial; },
+        ...overrides,
+    };
+    return { options, log };
+}
+
+test('ordinary save rejects a deletion-only orphan before writing and a post-write conflict before success', async () => {
+    const { log, options } = workflow({ deleted: ['2.out'] });
+    await assert.rejects(saveTestData(initial, { ...initial, issue: '未配对 2.in' }, options), /2.in/);
+    assert.deepEqual(log, []);
+    const ordinary = workflow({ read: async () => ({ ...initial, issue: '输出冲突 2.ans' }) });
+    await assert.rejects(saveTestData(initial, initial, ordinary.options), /2.ans/);
+    assert.deepEqual(ordinary.log, ['save']);
+});
+
+test('a stale configuration never overwrites a newer one even on a statement-only save', async () => {
+    for (const check of [false, true]) {
+        const { log, options } = workflow({ check });
+        await assert.rejects(saveTestData(initial, { ...initial, yaml: 'time: 2000ms' }, options), /其他窗口/);
+        const drift = updateSnapshot(initial, [{ ...initial.files[0], etag: 'v2' }]);
+        await assert.rejects(saveTestData(initial, drift, options), /其他窗口/);
+        assert.deepEqual(log, []);
+    }
+});
+
+test('upload receipts detect same-size replacements and missing versions for single files and archives', async () => {
+    const incoming = [{ name: '2.in', size: 3 }, { name: '2.out', size: 2 }];
+    for (const [name, entries] of [['2.in', incoming.slice(0, 1)], ['pair.zip', incoming]] as const) {
+        const uploads = [{ file: new File(['abc'], name), entries }];
+        const receipt = entries.map(f => ({ ...f, etag: 'accepted', lastModified: 't1' }));
+        for (const changes of [{ etag: 'changed' }, { lastModified: 't2' }]) {
+            const read = async () => updateSnapshot(initial, receipt.map(f => ({ ...f, ...changes })));
+            const { options } = workflow({ uploads, upload: async () => receipt, read });
+            await assert.rejects(saveTestData(initial, initial, options), /已变化/);
+        }
+        const missing = workflow({ uploads, upload: async () => entries });
+        await assert.rejects(saveTestData(initial, initial, missing.options), /版本/);
+        const ok = workflow({ uploads, upload: async () => receipt, read: async () => updateSnapshot(initial, receipt) });
+        const { actual } = await saveTestData(initial, initial, ok.options);
+        assert.equal(actual.files.find(f => f.name === '2.in')?.etag, 'accepted');
+    }
+});
+
+test('successful configuration write becomes the retry baseline even if a later deletion fails', async () => {
+    let baseline = initial;
+    const config = { name: 'config.yaml', size: 12, etag: 'v2' };
+    const { options } = workflow({
+        yaml: 'time: 2000ms', uploads: [{ file: new File([], config.name), entries: [config], config: true }],
+        deleted: ['2.in', '2.out'], upload: async () => [config], committed: state => { baseline = state; },
+        remove: async () => { throw new Error('删除失败'); },
+    });
+    await assert.rejects(saveTestData(initial, initial, options), /删除失败/);
+    assert.equal(baseline.yaml, 'time: 2000ms');
+    assert.equal(baseline.files[0].etag, 'v2');
+    const retry = workflow({
+        uploads: [{ file: new File([], config.name), entries: [config], config: true }],
+        upload: async () => [initial.files[0]],
+    });
+    const { actual } = await saveTestData(baseline, baseline, retry.options);
+    assert.equal(actual.yaml, initial.yaml);
 });

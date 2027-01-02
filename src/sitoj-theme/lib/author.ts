@@ -1,9 +1,10 @@
 import { createRequire } from 'node:module';
-import { openAsBlob } from 'node:fs';
+import { createHash, type Hash } from 'node:crypto';
+import { createReadStream, openAsBlob } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { type Context, Handler, OplogModel, PERM, PRIV, ProblemModel, SettingModel, StorageModel, Types, ValidationError, Zip } from 'hydrooj';
 import { comparisons, configYaml, readLimits, splitSample } from './author-core';
-import { canStartAuthor, caseIssue, type DataFile, inspectArchive, updateSnapshot, validateNames, zipLimits } from './author-data';
+import { canStartAuthor, caseIssue, configStamp, type DataFile, exactFilename, inspectArchive, updateSnapshot, validateNames, zipLimits } from './author-data';
 import { scopeFor } from './sharing';
 
 export class StatementPreviewHandler extends Handler {
@@ -27,16 +28,43 @@ const { readSubtasksFromFiles } = hydroRequire('@hydrooj/common');
 const { load } = hydroRequire('js-yaml');
 const sanitize = hydroRequire('sanitize-filename');
 
+// Hydro converts before deleting, whereas its ZIP uploader only sanitizes.
+// Accept a name only when both paths preserve its exact spelling.
+function hydroFilename(name: string) {
+    return exactFilename(name, Types.Filename, sanitize);
+}
+
+function inventory(data: { name: string; size: number; etag?: string; lastModified?: Date }[] = []): DataFile[] {
+    return data.map(({ name, size, etag, lastModified }) => ({
+        name, size, etag, lastModified: lastModified && new Date(lastModified).toISOString(),
+    }));
+}
+
+function configuration(files: DataFile[], config: string) {
+    const limits = basicLimits(files, config);
+    return !limits ? null : files.some(f => /^config\.ya?ml$/.test(f.name))
+        ? configYaml(limits.ms, limits.mb, limits.mode) : '';
+}
+
+async function digest(stream: AsyncIterable<Uint8Array>) {
+    const hash = createHash('sha256');
+    for await (const chunk of stream) hash.update(chunk);
+    return hash.digest('hex');
+}
+
 function canCreateAndEdit(h: Handler) {
     return canStartAuthor(h.user.hasPerm(PERM.PERM_VIEW_PROBLEM), h.user.hasPerm(PERM.PERM_EDIT_PROBLEM_SELF),
         h.user.hasPerm(PERM.PERM_EDIT_PROBLEM));
 }
 
-async function archiveFiles(file: { filepath: string; size: number }, manual: string[]) {
+async function archiveFiles(file: { filepath: string; size: number }, manual: string[], hashes?: Map<string, Hash>) {
     if (file.size > zipLimits.bytes) throw new Error('ZIP 文件不能超过 128 MB。');
     const zip = new Zip.ZipReader(new Zip.BlobReader(await openAsBlob(file.filepath)));
     try {
-        return await inspectArchive(zip.getEntriesGenerator(), manual, sanitize);
+        return await inspectArchive(zip.getEntriesGenerator(), manual, hydroFilename, zipLimits, hashes && ((name, chunk) => {
+            if (!hashes.has(name)) hashes.set(name, createHash('sha256'));
+            hashes.get(name)!.update(chunk);
+        }));
     } finally { await zip.close(); }
 }
 
@@ -71,16 +99,14 @@ class AuthorPlanHandler extends Handler {
             this.checkPerm(PERM.PERM_CREATE_PROBLEM);
             if (!canCreateAndEdit(this)) throw new ValidationError('permission');
         }
-        const files = (p?.data || []).map(({ name, size, etag }) => ({ name, size, etag }));
+        const files = inventory(p?.data);
         const config = String(p?.config || '');
-        const limits = basicLimits(files, config);
-        const yaml = !limits ? null : files.some(f => /^config\.ya?ml$/.test(f.name))
-            ? configYaml(limits.ms, limits.mb, limits.mode) : '';
+        const yaml = configuration(files, config);
         try {
             const added = namesFrom(manual);
-            validateNames(added, sanitize);
-            if (added.some(n => !Types.Filename[1](n) || Types.Filename[0](n) !== n)) throw new Error('请检查文件名中的特殊字符。');
+            validateNames(added, hydroFilename);
             const removed = namesFrom(deleted);
+            validateNames(removed, hydroFilename);
             const zip = this.request.files?.file;
             const archive = zip ? await archiveFiles(zip, added) : [];
             const incoming = [...archive, ...added.map(name => ({ name, size: 0 }))];
@@ -118,25 +144,59 @@ export function installAuthorHooks(ctx: Context) {
         if (h.request.headers['x-sitoj-author'] !== '1') throw new ValidationError('request');
         await h.limitRate('sitoj_author', 60, 240, String(h.user._id));
     });
+    const writes = new WeakMap<Handler, Map<string, string>>();
     ctx.on('handler/before-operation/ProblemFiles', async (h: Handler) => {
         const { sjAuthor, operation, filename } = h.request.body;
         if (sjAuthor !== '1') return;
-        if (operation === 'delete_files') return;
+        if (operation === 'delete_files') {
+            const { files, type } = h.request.body;
+            if (type !== 'testdata') throw new ValidationError('type');
+            try { validateNames(Array.isArray(files) ? files : [files], hydroFilename); }
+            catch { throw new ValidationError('files'); }
+            return;
+        }
         if (operation !== 'upload_file' || h.request.body.type !== 'testdata') throw new ValidationError('operation');
         const file = h.request.files.file;
-        if (!file || typeof filename !== 'string' || !Types.Filename[1](filename) || Types.Filename[0](filename) !== filename) throw new ValidationError('filename');
+        if (!file || typeof filename !== 'string' || hydroFilename(filename) !== filename) throw new ValidationError('filename');
         if (/^config\.ya?ml$/i.test(filename)) {
             if (file.size > 256) throw new ValidationError('config');
+            const { pdoc } = h as Handler & { pdoc: { docId: number } };
+            const current = await ProblemModel.get(h.domain._id, pdoc.docId, ['data', 'config'], true);
+            const files = inventory(current?.data);
+            if (!current || configStamp({ files, yaml: configuration(files, String(current.config || '')) }) !== h.request.body.configBase) {
+                throw new ValidationError('config');
+            }
             const yaml = await readFile(file.filepath, 'utf8');
             const limits = readLimits(yaml);
             if (!limits || configYaml(limits.ms, limits.mb, limits.mode) !== yaml) throw new ValidationError('config');
         } else if (filename.endsWith('.zip')) {
-            try { await archiveFiles(file, namesFrom(h.request.body.manual)); }
+            const hashes = new Map<string, Hash>();
+            try { await archiveFiles(file, namesFrom(h.request.body.manual), hashes); }
             catch { throw new ValidationError('zip'); }
+            writes.set(h, new Map(Array.from(hashes, ([name, hash]) => [name, hash.digest('hex')])));
+            return;
         } else {
-            try { validateNames([filename], sanitize); }
+            try { validateNames([filename], hydroFilename); }
             catch { throw new ValidationError('filename'); }
         }
+        writes.set(h, new Map([[filename, await digest(createReadStream(file.filepath))]]));
+    });
+    ctx.on('handler/after/ProblemFiles#post', async (h: Handler) => {
+        const hashes = writes.get(h);
+        if (!hashes) return;
+        const { pdoc } = h as Handler & { pdoc: { docId: number } };
+        const current = await ProblemModel.get(h.domain._id, pdoc.docId, ['data'], true);
+        const uploaded = inventory(current?.data).filter(f => hashes.has(f.name));
+        if (uploaded.length !== hashes.size) throw new ValidationError('files');
+        // Local Hydro ETags identify storage objects, not content. Verify the
+        // exact bytes once, then use the confirmed versions on subsequent reads.
+        for (let i = 0; i < uploaded.length; i += 8) {
+            await Promise.all(uploaded.slice(i, i + 8).map(async ({ name }) => {
+                const path = 'problem/' + h.domain._id + '/' + pdoc.docId + '/testdata/' + name;
+                if (await digest(await StorageModel.get(path)) !== hashes.get(name)) throw new ValidationError('files');
+            }));
+        }
+        h.response.body = { sjUploaded: uploaded };
     });
     // Read a single small text file on demand. Never embed private test data in UiContext.
     ctx.on('handler/after/ProblemFiles#get', async (h: Handler) => {
@@ -172,7 +232,8 @@ export async function authoringPage(h: Handler) {
     const entry = statements[0];
     const sample = splitSample(entry?.content || '');
     const raw = p && await ProblemModel.get(h.domain._id, p.docId, ['config'], true);
-    const limits = p && !raw ? null : basicLimits(p?.data || [], String(raw?.config ?? ''));
+    const existing = inventory(p?.data);
+    const limits = p && !raw ? null : basicLimits(existing, String(raw?.config ?? ''));
     const allowed = p?.config?.langs || h.domain.langs?.split(',').map(v => v.trim()).filter(Boolean);
     const labels = SettingModel.langs;
     const langs = Object.keys(labels).filter(id => !id.startsWith('_') && !labels[id].isBinary && !labels[id].disabled
@@ -184,7 +245,7 @@ export async function authoringPage(h: Handler) {
         sample: { input: sample.input, output: sample.output, raw: sample.raw },
         entry: entry && { ...entry, content: undefined }, scope: scopeFor(h).label,
         files: p ? h.url('problem_files', { pid: p.docId }) : '',
-        existing: (p?.data || []).map(({ name, size }) => ({ name, size })),
+        existing, yaml: configuration(existing, String(raw?.config ?? '')),
         read: !p || h.user.own(p) || h.user.hasPriv(PRIV.PRIV_READ_PROBLEM_DATA) || h.user.hasPerm(PERM.PERM_READ_PROBLEM_DATA),
         assign: h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK) ? h.url('homework_create') : '',
     };
