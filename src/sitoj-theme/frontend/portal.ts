@@ -21,6 +21,8 @@ export interface Site {
     author?: { preview: string; files: string; assign: string };
     scope?: string;
     sourceName?: string;
+    teamSwitch?: Record<string, string>;
+    recordDetail?: { rid: string; isPending: boolean; wsUrl?: string; detailUrl: string };
 }
 const symbols: Record<string, string> = {
     streak: 'M12 2Q13 7 7 11Q5 8 6 6C-1 14 5 22 12 22S24 14 18 7L17 11Q17 5 12 2ZM12 22Q6 19 12 13Q18 19 12 22Z',

@@ -1,5 +1,7 @@
-import { verdicts } from '../lib/verdict';
+import { pending, verdict, verdicts } from '../lib/verdict';
+import { normalizeWsBase } from '../lib/workspace-core';
 import { element, link } from './dom';
+import { watchRecordLive } from './judge';
 import type { Site } from './portal';
 
 const raw: Record<number, string> = {
@@ -22,10 +24,76 @@ function localize(node: Element) {
     node.querySelectorAll('.record-status--text').forEach(translate);
 }
 
+async function copyString(text: string, btn: HTMLButtonElement) {
+    const prev = btn.textContent || '复制';
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const tmp = document.createElement('textarea');
+            tmp.value = text;
+            tmp.style.position = 'fixed';
+            tmp.style.opacity = '0';
+            document.body.append(tmp);
+            tmp.select();
+            document.execCommand('copy');
+            tmp.remove();
+        }
+        btn.textContent = '已复制';
+        setTimeout(() => { btn.textContent = prev; }, 1600);
+    } catch {
+        btn.textContent = '复制失败';
+        setTimeout(() => { btn.textContent = prev; }, 1600);
+    }
+}
+
+function enhanceRecordDetailPage(site: Site, detailRoot: HTMLElement) {
+    const rawCodeEl = detailRoot.querySelector<HTMLTextAreaElement>('[data-raw-code]');
+    const copyCodeBtn = detailRoot.querySelector<HTMLButtonElement>('[data-copy-code]');
+    if (copyCodeBtn && rawCodeEl) {
+        copyCodeBtn.onclick = () => void copyString(rawCodeEl.value, copyCodeBtn);
+    }
+
+    detailRoot.querySelectorAll<HTMLButtonElement>('[data-copy-target]').forEach((btn) => {
+        btn.onclick = () => {
+            const target = document.getElementById(btn.dataset.copyTarget || '');
+            if (target?.textContent) void copyString(target.textContent, btn);
+        };
+    });
+
+    if (location.hash === '#source') {
+        const sourceCard = detailRoot.querySelector('#source');
+        if (sourceCard) requestAnimationFrame(() => sourceCard.scrollIntoView({ block: 'start' }));
+    }
+
+    const meta = site.recordDetail;
+    if (meta?.isPending && meta.rid && meta.detailUrl) {
+        const verdictEl = detailRoot.querySelector<HTMLElement>('[data-record-verdict]');
+        const progressEl = detailRoot.querySelector<HTMLElement>('[data-record-progress]');
+        const wsBase = normalizeWsBase(meta.wsUrl);
+        void watchRecordLive(meta.detailUrl, meta.rid, wsBase, (rdoc) => {
+            if (verdictEl) verdictEl.textContent = verdict(rdoc.status);
+            if (progressEl && typeof rdoc.progress === 'number') {
+                progressEl.textContent = `${Math.round(rdoc.progress)}%`;
+            }
+            if (!pending(rdoc.status)) {
+                location.reload();
+            }
+        });
+    }
+}
+
 export function records(site: Site) {
     const main = document.querySelector('main');
     if (!main) return;
     localize(main);
+
+    const detailRoot = main.querySelector<HTMLElement>('[data-sitoj-record]');
+    if (detailRoot) {
+        enhanceRecordDetailPage(site, detailRoot);
+        return;
+    }
+
     const ids = new Set(site.log?.allowed || []);
     const annotate = (row: HTMLTableRowElement) => {
         const status = row.querySelector<HTMLAnchorElement>('a.record-status--text');

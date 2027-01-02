@@ -7,24 +7,57 @@
       {% if manage %}<input type="hidden" name="manage" value="1">{% endif %}
       {% if query.state %}<input type="hidden" name="state" value="{{ query.state }}">{% endif %}
       <input type="search" name="keyword" value="{{ query.keyword }}" aria-label="搜索题目" placeholder="搜索题目名称或编号">
-      <input type="text" name="topic" list="sj-topic" value="{{ query.topic }}" aria-label="知识点" placeholder="知识点">
+      <input type="text" name="topic" list="sj-topic" value="{{ query.topic }}" aria-label="知识点" placeholder="选择或输入知识点">
       <datalist id="sj-topic">{% for t in topics %}<option value="{{ t }}"></option>{% endfor %}</datalist>
       <select name="level" aria-label="难度">
         <option value="">全部难度</option>
-        {% for i in range(0,11) %}<option value="{{ i }}" {% if query.level and query.level == i %}selected{% endif %}>{{ '难度 ' + i if i else '未定级' }}</option>{% endfor %}
+        <optgroup label="直觉分层">
+          {% for tier in difficultyTiers %}
+            <option value="{{ tier.id }}" {% if query.level == tier.id %}selected{% endif %}>{{ tier.label }}{% if tier.min > 0 %}（难度 {{ tier.rangeLabel }}）{% endif %}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="按数值筛选">
+          {% for i in range(1,11) %}<option value="{{ i }}" {% if query.level == ('' + i) %}selected{% endif %}>难度 {{ i }}</option>{% endfor %}
+          <option value="0" {% if query.level == '0' %}selected{% endif %}>未定级 (0)</option>
+        </optgroup>
       </select>
       <select name="sort" aria-label="排序">
         <option value="default">默认排序</option><option value="recent" {% if query.sort == 'recent' %}selected{% endif %}>最新题目</option>
       </select>
       {% if signed %}<label><input type="checkbox" name="star" value="1" {% if query.star %}checked{% endif %}>我的收藏</label>{% endif %}
       <button class="sj-btn primary">筛选</button>
-      <a href="{{ reset }}">重置</a>
+      <a class="sj-btn" href="{{ reset }}">重置</a>
     </form>
+
+    {% if difficultyTiers.length %}
+    <div class="sj-quick-row" aria-label="难度快捷筛选">
+      <span class="sj-quick-label">难度</span>
+      <div class="sj-quick-chips">
+        {% for tier in difficultyTiers %}
+          <a class="sj-chip sj-diff-{{ tier.id }}{% if tier.active %} is-active{% endif %}" href="{{ tier.href }}">{{ tier.label }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% if quickTopics.length %}
+    <div class="sj-quick-row" aria-label="常用知识点">
+      <span class="sj-quick-label">专题</span>
+      <div class="sj-quick-chips">
+        {% for qt in quickTopics %}
+          <a class="sj-chip{% if qt.active %} is-active{% endif %}" href="{{ qt.href }}">{{ qt.tag }}<small>{{ qt.count }}</small></a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
     <div class="sj-line sj-choices">
       {% if signed %}<nav class="sj-tabs" aria-label="完成状态">
         {% for s in states %}<a href="{{ s.href }}" {% if s.id == query.state %}aria-current="page"{% endif %}>{{ s.label }}</a>{% endfor %}
       </nav>{% endif %}
-      <div class="sj-line"><span>{{ count }} 道题</span>
+      <div class="sj-line">
+        <span>共 {{ count }} 道题</span>
+        {% if hasFilters %}<a href="{{ reset }}">清空筛选</a>{% endif %}
         {% if manage %}<a href="{{ advanced }}">批量管理</a>{% endif %}
       </div>
     </div>
@@ -46,7 +79,7 @@
         {% if p.hidden %}<small>已隐藏</small>{% endif %}
       </div>
       <div class="sj-topics">{% for tag in p.tags %}<a href="{{ tag.href }}">{{ tag.text }}</a>{% endfor %}</div>
-      <span class="sj-level">{{ p.difficulty or '未定级' }}</span>
+      <span class="sj-level sj-diff-{{ p.difficultyTier }}">{{ p.difficultyLabel }}</span>
       <div class="sj-problem-actions">
         {% if manage %}
           {% if p.edit %}<a href="{{ p.edit }}">编辑</a> <a href="{{ p.files }}">测试数据</a>{% endif %}

@@ -1,0 +1,178 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+{% set p = sitojProblem %}
+<div class="sj sj-problem-shell" data-sitoj-problem="{{ p.docId }}">
+  <div class="sj-line sj-back">
+    <div class="sj-line sj-back-left">
+      <a href="{{ p.origin }}" data-sj-back data-origin-label="{{ p.originLabel }}">←　返回{{ p.originLabel }}</a>
+      <span class="sj-source-badge">{{ p.source }}</span>
+    </div>
+    <div class="sj-line sj-problem-toolbar">
+      {% for act in p.primaryActions %}
+        <a class="sj-tool-link" href="{{ act.href }}">{{ act.label }}</a>
+      {% endfor %}
+      {% if p.hasEditor %}
+        <button type="button" class="sj-reset" data-expand aria-pressed="false">专注模式</button>
+      {% endif %}
+      {% if p.menuActions.length %}
+        <details class="sj-action-menu">
+          <summary aria-label="题目操作菜单">更多操作 ▾</summary>
+          <div class="sj-action-dropdown" role="menu">
+            {% for act in p.menuActions %}
+              <a role="menuitem" href="{{ act.href }}">{{ act.label }}</a>
+            {% endfor %}
+          </div>
+        </details>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="sj-workspace{% if not p.hasEditor %} sj-workspace--single{% endif %}" data-sj-workspace>
+    <article class="sj-card sj-problem-pane">
+      <header class="sj-problem-headbar">
+        <div class="sj-problem-title-row">
+          {% if p.canStar %}
+            <button type="button" class="sj-star-btn" data-sj-star="{{ p.starAction }}" aria-pressed="{{ 'true' if p.starred else 'false' }}" aria-label="收藏 {{ p.title }}" title="{{ '取消收藏' if p.starred else '收藏' }}">
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 3 2.9 6 6.6 1-4.7 4.6 1.1 6.4-5.9-3-5.9 3 1.1-6.4L2.5 10l6.6-1z"/></svg>
+            </button>
+          {% endif %}
+          <h1><span class="sj-pid-tag">{{ p.pid }}</span> {{ p.title }}</h1>
+          {% if p.hidden %}<span class="sj-badge-muted">已隐藏</span>{% endif %}
+        </div>
+
+        <div class="sj-problem-meta">
+          <span class="sj-meta-pill sj-diff-{{ p.difficultyTier }}">{{ p.difficulty }}</span>
+          <span class="sj-meta-pill">时间限制 {{ p.timeLimit }}</span>
+          <span class="sj-meta-pill">内存限制 {{ p.memoryLimit }}</span>
+          <span class="sj-meta-pill">通过 {{ p.accepted }} / {{ p.submissions }}</span>
+          {% if p.state == '已通过' %}
+            <span class="sj-meta-pill sj-ok">已通过</span>
+          {% elif p.state == '未通过' %}
+            <span class="sj-meta-pill sj-warm">未通过</span>
+          {% endif %}
+          {% if p.statementLangs.length %}
+            <span class="sj-meta-langs">
+              {% for sl in p.statementLangs %}
+                <a href="{{ sl.href }}" {% if sl.active %}aria-current="page"{% endif %}>{{ sl.id }}</a>
+              {% endfor %}
+            </span>
+          {% endif %}
+        </div>
+
+        {% if p.tags.length %}
+          <div class="sj-topics sj-problem-topics">
+            {% for tag in p.tags %}<a href="{{ tag.href }}">{{ tag.text }}</a>{% endfor %}
+          </div>
+        {% endif %}
+      </header>
+
+      {% if p.hasEditor %}
+        <nav class="sj-tabs sj-editor-tabs" aria-label="题目视图" data-sj-problem-tabs>
+          <button type="button" data-tab="statement" aria-pressed="true">题目描述</button>
+          <button type="button" data-tab="mine" aria-pressed="false">我的提交</button>
+          <button type="button" data-tab="peers" aria-pressed="false">同学提交</button>
+          {% if p.canSeeDiscuss %}
+            <button type="button" data-tab="discuss" aria-pressed="false">题解与讨论</button>
+          {% endif %}
+        </nav>
+      {% endif %}
+
+      <div class="problem-content typo richmedia" data-sj-statement>
+        {{ p.statement|markdown|safe }}
+        {% if p.additionalFiles.length %}
+          <section class="sj-attachments" aria-label="附加文件">
+            <h3>附加文件</h3>
+            <div class="sj-attachment-list">
+              {% for f in p.additionalFiles %}
+                <a class="sj-attachment-item" href="{{ f.href }}">
+                  <span>{{ f.name }}</span>
+                  {% if f.size %}<small>{{ f.size }}</small>{% endif %}
+                </a>
+              {% endfor %}
+            </div>
+          </section>
+        {% endif %}
+      </div>
+
+      {% if p.hasEditor %}
+        <div class="sj-history" data-sj-history hidden></div>
+      {% else %}
+        <div class="sj-summary sj-problem-cta">
+          <span>{{ p.contestLockedHint }}</span>
+          {% if not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
+            <a class="sj-btn primary" href="{{ p.loginHref }}">登录后提交</a>
+          {% endif %}
+        </div>
+      {% endif %}
+    </article>
+
+    {% if p.hasEditor %}
+      {% set ed = p.editor %}
+      <section class="sj-card sj-code" data-sj-editor-panel aria-label="代码编辑器">
+        <form method="post" action="{{ ed.post }}" data-sitoj-guard="off" data-sitoj-submit="native">
+          <div class="sj-line sj-code-topbar">
+            <h2>代码编辑器</h2>
+            <div class="sj-line sj-code-controls">
+              <select name="lang" aria-label="编程语言">
+                {% for l in ed.langs %}
+                  <option value="{{ l.id }}" {% if l.id == ed.lang %}selected{% endif %}>{{ l.label }}</option>
+                {% endfor %}
+              </select>
+              <button type="button" class="sj-reset" data-reset title="重置代码" aria-label="重置代码">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="sj-ce-errors" data-ce-banner hidden></div>
+
+          <div class="sj-editor-box" data-editor-box>
+            <div class="sj-editor-gutter" data-editor-gutter aria-hidden="true"></div>
+            <div class="sj-editor-stage">
+              <pre class="sj-editor-highlight" data-editor-highlight aria-hidden="true"><code></code></pre>
+              <textarea class="sj-source" aria-label="代码" name="code" required spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" placeholder="在这里编写代码（支持 Tab 缩进、自动括号配对、Ctrl+/ 注释、Ctrl+Enter 提交）"></textarea>
+            </div>
+          </div>
+
+          <div class="sj-line sj-editor-statusline">
+            <span class="sj-scope">代码可见范围 · {{ ed.scope }}</span>
+            <span class="sj-cursor-pos" data-cursor-pos>行 1，列 1</span>
+          </div>
+
+          <div class="sj-pretest-box" data-pretest {% if not ed.pretest %}hidden{% endif %}>
+            <div class="sj-line sj-sample-bar" data-sample-bar>
+              <div class="sj-sample-pills" data-sample-pills>
+                {% for s in p.samples %}
+                  <button type="button" class="sj-sample-pill{% if loop.first %} is-active{% endif %}" data-sample-idx="{{ loop.index0 }}">{{ s.label }}</button>
+                {% endfor %}
+                <button type="button" class="sj-sample-pill{% if not p.samples.length %} is-active{% endif %}" data-sample-idx="custom">自定义输入</button>
+              </div>
+              {% if p.samples.length >= 2 %}
+                <button type="button" class="sj-reset sj-run-all-btn" data-run-all>运行全部样例</button>
+              {% endif %}
+            </div>
+            <div class="sj-pretest-io">
+              <label for="sj-input">测试输入</label>
+              <textarea name="input" id="sj-input" aria-label="测试输入" spellcheck="false" rows="3" placeholder="输入测试数据，或点击上方样例填入">{{ p.samples[0].input if p.samples.length else '' }}</textarea>
+              <div class="sj-expected-preview" data-expected-preview {% if not p.samples.length or not p.samples[0].output %}hidden{% endif %}>
+                <span>预期输出</span>
+                <pre data-expected-text>{{ p.samples[0].output if p.samples.length else '' }}</pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="sj-line sj-submit-row">
+            <small role="status" data-editor-feedback></small>
+            <div class="sj-line">
+              <button class="sj-btn" name="pretest" value="true" {% if not ed.pretest %}hidden{% endif %}>▷　试运行</button>
+              <button class="sj-btn primary" data-sj-send>提交代码</button>
+            </div>
+          </div>
+
+          <div class="sj-output" data-results aria-live="polite" hidden></div>
+        </form>
+      </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

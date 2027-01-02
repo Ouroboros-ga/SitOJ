@@ -207,13 +207,20 @@ export function initFrame() {
         };
         update();
     }
-    const entry = node.querySelector<HTMLFormElement>('.sj-join');
+    const entry = node.querySelector<HTMLElement>('.sj-join, .sj-join-panel');
     if (entry) {
-        entry.hidden = location.hash !== '#join';
+        if (entry.classList.contains('sj-join')) {
+            entry.hidden = location.hash !== '#join';
+        }
         node.querySelector('[data-join]')?.addEventListener('click', (e) => {
             e.preventDefault();
-            entry.hidden = !entry.hidden;
-            if (!entry.hidden) entry.querySelector('input')?.focus();
+            if (entry.classList.contains('sj-join')) {
+                entry.hidden = !entry.hidden;
+                if (!entry.hidden) entry.querySelector('input')?.focus();
+            } else {
+                entry.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                entry.querySelector<HTMLInputElement>('input[name=code]')?.focus();
+            }
         });
     }
     node.addEventListener('submit', e => {
@@ -237,11 +244,18 @@ export function initFrame() {
             });
             const data = response.status === 429 ? {} : await response.json();
             if (!response.ok || data.error) {
-                const hint = data.error?.name?.includes('InvitationCode')
-                    ? '邀请码无效或已过期，请联系团队管理员。' : '暂时无法加入，请向教师确认加入条件。';
+                const hint = data.error?.message && /[\u4e00-\u9fa5]/.test(data.error.message)
+                    ? data.error.message
+                    : data.error?.name?.includes('InvitationCode')
+                        ? '邀请码无效或已过期，请联系团队管理员。'
+                        : '暂时无法加入，请向教师确认加入条件。';
                 message.textContent = rateLimitHint(response.status, data.error) || hint;
                 message.hidden = false;
                 join.querySelector<HTMLInputElement>('input[name=code]')?.focus();
+                return;
+            }
+            if (data.multiple && Array.isArray(data.candidates)) {
+                join.submit();
                 return;
             }
             const next = new URL(data.url || '/home/domain', location.href);

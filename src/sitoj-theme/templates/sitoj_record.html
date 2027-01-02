@@ -1,0 +1,130 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+{% set r = sitojRecord %}
+<div class="sj sj-stack sj-record-detail" data-sitoj-record="{{ r.rid }}">
+  <section class="sj-card sj-record-hero sj-record-hero--{{ r.stateClass }}" id="status">
+    <div class="sj-line sj-record-hero-top">
+      <div class="sj-record-verdict">
+        <span class="sj-verdict-badge is-{{ r.stateClass }}" data-record-verdict>{{ r.statusText }}</span>
+        {% if r.score != null %}<strong class="sj-record-score" data-record-score>{{ r.score }} 分</strong>{% endif %}
+        {% if r.isPending and r.progress != null %}<span class="sj-record-progress" data-record-progress>{{ r.progress }}%</span>{% endif %}
+      </div>
+      <div class="sj-line sj-record-actions">
+        {% if r.problemHref %}<a class="sj-btn primary" href="{{ r.problemHref }}">回到题目</a>{% endif %}
+        <a class="sj-btn" href="{{ r.recordsHref }}">查看提交</a>
+        {% if r.canRejudge %}
+          <form method="post" class="sj-inline-form">
+            <input type="hidden" name="operation" value="rejudge">
+            <button type="submit" class="sj-btn">重测</button>
+          </form>
+        {% endif %}
+        {% if r.canCancel %}
+          <form method="post" class="sj-inline-form">
+            <input type="hidden" name="operation" value="cancel">
+            <button type="submit" class="sj-btn">取消评测</button>
+          </form>
+        {% endif %}
+        <a class="sj-link-quiet" href="{{ r.classicHref }}">原版详情</a>
+      </div>
+    </div>
+
+    <div class="sj-facts sj-record-facts">
+      <div><span>题目</span><b>{% if r.problemHref %}<a href="{{ r.problemHref }}">{{ r.problemTitle }}</a>{% else %}{{ r.problemTitle }}{% endif %}</b></div>
+      <div><span>提交人</span><b>{% if r.userHref %}<a href="{{ r.userHref }}">{{ r.authorName }}</a>{% else %}{{ r.authorName }}{% endif %}</b></div>
+      <div><span>编程语言</span><b>{{ r.langLabel }}</b></div>
+      <div><span>耗时 / 内存</span><b data-record-usage>{{ r.time }} / {{ r.memory }}</b></div>
+      <div><span>代码长度</span><b>{{ r.codeLength }}</b></div>
+      <div><span>提交时间</span><b>{{ r.submitTime or '-' }}</b></div>
+    </div>
+
+    <div class="sj-visibility sj-record-meta-bar">
+      <b>{{ r.sourceName }}</b>
+      <span>代码可见范围 · {{ r.scopeLabel }}</span>
+      {% if r.hasCode %}<a href="#source">查看代码　↓</a>{% endif %}
+    </div>
+  </section>
+
+  {% if r.diagnosis.hints.length or r.diagnosis.level != 'ok' %}
+    <section class="sj-card sj-diagnosis sj-diagnosis--{{ r.diagnosis.level }}">
+      <h2>{{ r.diagnosis.title }}</h2>
+      {% if r.diagnosis.hints.length %}
+        <ul class="sj-diagnosis-list">
+          {% for hint in r.diagnosis.hints %}<li>{{ hint }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      {% if r.compileDiagnostics.length %}
+        <div class="sj-ce-chips">
+          {% for diag in r.compileDiagnostics %}
+            <a class="sj-ce-chip is-{{ diag.severity }}" href="#source-line-{{ diag.line }}">第 {{ diag.line }} 行：{{ diag.message }}</a>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if r.compilerOutput %}
+    <section class="sj-card sj-compiler-card">
+      <div class="sj-line">
+        <h2>编译信息</h2>
+        <button type="button" class="sj-btn" data-copy-target="sj-compiler-text">复制报错</button>
+      </div>
+      <pre id="sj-compiler-text" class="sj-compiler-pre">{{ r.compilerOutput }}</pre>
+    </section>
+  {% endif %}
+
+  {% if r.cases.length %}
+    <section class="sj-card sj-cases-card">
+      <div class="sj-line">
+        <h2>测试点明细</h2>
+        <span class="sj-meta">共 {{ r.cases.length }} 个测试点</span>
+      </div>
+      <div class="sj-cases-grid">
+        {% for tc in r.cases %}
+          <div class="sj-case-tile {{ tc.stateClass }}">
+            <div class="sj-line">
+              <b>#{{ tc.index }}</b>
+              <span>{{ tc.statusText }}</span>
+            </div>
+            <div class="sj-case-stats">
+              <span>{{ tc.time }}</span>
+              <span>{{ tc.memory }}</span>
+              {% if tc.score != null %}<span>{{ tc.score }} 分</span>{% endif %}
+            </div>
+            {% if tc.message %}<p class="sj-case-msg">{{ tc.message }}</p>{% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="sj-card sj-source-card" id="source">
+    <div class="sj-line sj-source-header">
+      <h2>提交代码</h2>
+      <div class="sj-line">
+        {% if r.hasCode %}
+          <button type="button" class="sj-btn" data-copy-code>复制代码</button>
+        {% endif %}
+        {% if r.downloadHref %}
+          <a class="sj-btn" href="{{ r.downloadHref }}">下载源文件</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if r.hasCode %}
+      <div class="sj-code-viewer" data-code-viewer>
+        <ol class="sj-code-lines" aria-hidden="true">
+          {% for i in range(1, r.codeLineCount + 1) %}
+            <li id="source-line-{{ i }}" class="{% if i in r.errorLines %}is-error{% endif %}">{{ i }}</li>
+          {% endfor %}
+        </ol>
+        <pre class="sj-code-body"><code>{{ r.highlightedCode|safe }}</code></pre>
+      </div>
+      <textarea data-raw-code hidden aria-hidden="true">{{ r.rawCode }}</textarea>
+    {% elif r.hasAttachmentOnly %}
+      <p class="sj-empty">本次提交为代码文件附件。{% if r.downloadHref %}　<a href="{{ r.downloadHref }}">下载文件</a>{% endif %}</p>
+    {% else %}
+      <p class="sj-empty">该提交的代码暂未开放查看（{{ r.scopeLabel }}）。</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
