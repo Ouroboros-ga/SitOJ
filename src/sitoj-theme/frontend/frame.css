@@ -188,7 +188,6 @@ body.sj-has-search .omnibar-toggle {display:none}
 .sj-panel #upload_avatar img[width="128px"] {width:72px;height:72px}
 .sj-panel #upload_avatar .changeAvatar:empty {display:none}
 .sj-panel #upload_avatar button {margin:0}
-.sj-nested .sj-rail:not(:has(a)) {display:none}
 @media (max-width:660px) {
   .sj-help dl {grid-template-columns:1fr;gap:7px}
   .sj-help dt:not(:first-child) {margin-top:5px}

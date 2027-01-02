@@ -1,17 +1,15 @@
 {% extends "layout/basic.html" %}
 {% block content %}
-<div class="{{ 'sj-nested' if UiContext.sit.faculty else 'sj-shell' }}">
+{% if not UiContext.sit.faculty %}
+<div class="sj-shell">
   <aside class="sj-rail" aria-label="团队管理">
     <h2>{{ handler.domain.name }}</h2>
     <div class="section side">
       <ol class="menu">
         {% for family,items in ui.getNodes('DomainManage')|groupby('args.family') %}
-          {% set members = page_name in ['sitoj_roster_sync','domain_user','domain_group'] %}
           <li class="sj-rail-group">{{ _(family) }}</li>
           {% for item in items %}
-            {% set memberLink = item.name in ['sitoj_roster_sync','domain_user','domain_group'] %}
-            {% set settingsLink = not item.name.startsWith('sitoj_') or item.name == 'sitoj_sharing' %}
-            {% if item.checker(handler) and (not UiContext.sit.faculty or (members and memberLink) or (not members and settingsLink and not memberLink and page_name not in ['sitoj_grade_export','sitoj_training_bridge'])) %}
+            {% if item.checker(handler) %}
               {{ sidemenu.render_item(null,item.name) }}
             {% endif %}
           {% endfor %}
@@ -19,6 +17,17 @@
       </ol>
     </div>
   </aside>
-  <div class="sj-panel">{% block domain_content %}{% endblock %}</div>
+  <div class="sj-panel">
+{% elif UiContext.sit.subTabs and UiContext.sit.subTabs.length %}
+  <nav class="sj sj-tabs sj-subtabs" aria-label="子页切换">
+    {% for tab in UiContext.sit.subTabs %}
+      <a href="{{ tab.href }}" {% if tab.current %}aria-current="page"{% endif %}>{{ tab.label }}</a>
+    {% endfor %}
+  </nav>
+{% endif %}
+{% block domain_content %}{% endblock %}
+{% if not UiContext.sit.faculty %}
+  </div>
 </div>
+{% endif %}
 {% endblock %}
