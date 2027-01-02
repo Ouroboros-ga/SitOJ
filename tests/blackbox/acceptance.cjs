@@ -243,3 +243,28 @@ test('B · 原生新增题目的 Markdown、附件与两组样例在首屏双栏
         assert.equal((await problemPage(pid)).response.template, 'problem_detail.html');
     }
 });
+
+const { browserPage } = require('./browser.cjs');
+test('B · 试运行请求 Hydro 原始记录推送，轮询仍排队时即可由 WebSocket 得到逐行差异', async t => {
+    const h = await problemPage(await sampleProblem());
+    const page = await browserPage(t, h);
+    const rid = String(new api.ObjectId());
+    const url = '/d/alpha/record/' + rid;
+    await page.route('**/submit', route => route.fulfill({ json: { rid, url } }));
+    await page.route('**/record/*', route => route.fulfill({ json: { rdoc: { _id: rid, status: 0 } } }));
+
+    await page.fill('[name=code]', 'int main(){}');
+    await page.click('button[name=pretest]');
+    const ws = await page.socket.promise;
+    const link = new URL(ws.url());
+    assert.equal(link.pathname, '/d/alpha/record-detail-conn');
+    assert.equal(link.searchParams.get('rid'), rid);
+    // RecordDetailConnectionHandler defaults to HTML fragments unless noTemplate is enabled.
+    assert.equal(api.Types.Boolean[0](link.searchParams.get('noTemplate')), true);
+    assert.equal(await page.isDisabled('[data-run-all]'), true);
+    ws.send(JSON.stringify({ rdoc: { _id: rid, status: 1, testCases: [{ status: 1, message: '4' }] } }));
+    const row = page.locator('[data-results] tbody tr').first();
+    await row.waitFor();
+    assert.deepEqual(await row.locator('td').allTextContents(), ['1', '3', '4']);
+    assert.equal(await page.isEnabled('[data-run-all]'), true);
+});
