@@ -3,7 +3,7 @@ import {
 } from 'hydrooj';
 import {
     buildCaseInsensitiveExactRegex, canUseQuickRegister, mapCreateUserError,
-    resolveLoginIdentifier, validateQuickRegisterInput, type LoginLookupStore,
+    QUICK_REGISTER_ROUTE_PATH, resolveLoginIdentifier, validateQuickRegisterInput, type LoginLookupStore,
 } from './account-core';
 
 const titles: Record<string, string> = {
@@ -214,7 +214,7 @@ export class SitojQuickRegisterHandler extends Handler {
 }
 
 export function installAccountEnhancements(ctx: Context) {
-    ctx.Route('sitoj_register', '/register/sitoj', SitojQuickRegisterHandler);
+    ctx.Route('sitoj_register', QUICK_REGISTER_ROUTE_PATH, SitojQuickRegisterHandler);
 
     // 登录学号兜底：支持已写入 studentId 的自主注册账号直接用学号登录
     ctx.on('handler/before/UserLogin#post', async (h: Handler) => {

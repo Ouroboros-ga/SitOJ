@@ -6,6 +6,7 @@ import { activity, invalidateDomainBoards, leaderboard, memberships, refreshBoar
 import { guardEventForms, secondaryPage } from './lib/secondary';
 import { installStylesheet } from './lib/stylesheet';
 import { installSharing, scopeFor } from './lib/sharing';
+import { cleanQuery } from './lib/url-safe';
 import { pageFrame, teaches } from './lib/frame';
 import { installPublishing, publishingPage } from './lib/publishing';
 import { authoringPage, installAuthorHooks, StatementPreviewHandler } from './lib/author';
@@ -36,7 +37,7 @@ function teacherLinks(h: Handler) {
     ];
     return links.filter(([perm]) => h.user.hasPerm(perm))
         .map(([, label, route]) => ({
-            label, href: h.url(route, route === 'sitoj_training_bridge' ? { query: { targetType: 'homework' } } : {}),
+            label, href: h.url(route, route === 'sitoj_training_bridge' ? { query: cleanQuery({ targetType: 'homework' }) } : {}),
         })).filter(link => link.href !== '#');
 }
 
@@ -98,10 +99,10 @@ class TeachingHandler extends Handler {
                     unit: t.allowTeam ? '队' : '人',
                     phase, submitted, active: phase === '进行中' || phase === '补交中',
                     sort: +t.beginAt, end: localDate(phase === '补交中' ? t.endAt : t.penaltySince || t.endAt),
-                    grades: reviewing && this.url('sitoj_grade_export', { query: { tid: t.docId } }),
-                    record: this.user.hasPerm(PERM.PERM_VIEW_RECORD) && this.url('record_main', { query: { tid: t.docId } }),
+                    grades: reviewing && this.url('sitoj_grade_export', { query: cleanQuery({ tid: t.docId }) }),
+                    record: this.user.hasPerm(PERM.PERM_VIEW_RECORD) && this.url('record_main', { query: cleanQuery({ tid: t.docId }) }),
                     review: trouble?.count && this.user.hasPerm(PERM.PERM_VIEW_RECORD) ? {
-                        ...trouble, href: this.url('record_main', { query: { tid: t.docId, pid: trouble.pid } }),
+                        ...trouble, href: this.url('record_main', { query: cleanQuery({ tid: t.docId, pid: trouble.pid }) }),
                     } : null,
                     href: this.url(homework ? 'homework_detail' : 'contest_detail', { tid: t.docId }),
                 });
@@ -134,7 +135,7 @@ async function startingPoints(h: Handler) {
 async function welcome(h: Handler) {
     h.response.body = {
         page_name: 'homepage', bulletin: announcement(h), starters: await startingPoints(h),
-        login: h.url('user_login', { query: { redirect: h.url('homepage') } }),
+        login: h.url('user_login', { query: cleanQuery({ redirect: h.url('homepage') }) }),
     };
     h.response.template = 'sitoj_welcome.html';
 }
@@ -166,7 +167,7 @@ async function portal(h: Handler, mode: 'home' | 'profile' | 'ranking') {
         inTeam, bulletin: mode === 'home' && announcement(h), scope: inTeam && scopeFor(h).label,
         records: inTeam && h.user.hasPerm(PERM.PERM_VIEW_RECORD) && h.url('record_main'),
         profile: h.url('user_detail', { uid: h.user._id }),
-        mine: h.url('record_main', { query: { uidOrName: h.user._id } }),
+        mine: h.url('record_main', { query: cleanQuery({ uidOrName: h.user._id }) }),
         problems: h.user.hasPerm(PERM.PERM_VIEW_PROBLEM) && h.url('problem_main'),
         teams: h.url('home_domain'),
     };
@@ -279,14 +280,14 @@ export async function apply(ctx: Context) {
             ...(h.UiContext.sit || {}),
             uid: h.user._id, team: h.domain.name, page, teams: h.url('home_domain'), home: h.url('homepage'),
             teaching: teaches(h.user) ? h.url('sitoj_teaching') : '',
-            messages: h.url('home_messages'), mine: h.url('record_main', { query: { uidOrName: h.user._id } }),
+            messages: h.url('home_messages'), mine: h.url('record_main', { query: cleanQuery({ uidOrName: h.user._id }) }),
             dark: h.url('set_theme', { theme: 'dark' }), light: h.url('set_theme', { theme: 'light' }),
             author: problem && h.user.hasPerm(PERM.PERM_CREATE_PROBLEM) ? {
                 preview: h.url('problem_detail', { pid: problem.docId }),
                 files: h.user.own(problem) || h.user.hasPerm(PERM.PERM_EDIT_PROBLEM)
                     ? h.url('problem_files', { pid: problem.docId }) : '',
                 assign: h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK)
-                    ? h.url('homework_create', { query: { sitoj_pids: problem.docId } }) : '',
+                    ? h.url('homework_create', { query: cleanQuery({ sitoj_pids: problem.docId }) }) : '',
             } : undefined,
             editor: page === 'problem_detail.html' ? buildEditorContext(h) : undefined,
             scope: page === 'record_detail.html' && h.response.body?.rdoc &&

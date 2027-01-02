@@ -1,6 +1,7 @@
 import { ContestModel, Handler, PERM, ProblemModel, STATUS, TrainingModel, moment } from 'hydrooj';
 import { scopeFor } from './sharing';
 import { memberships } from './dashboard';
+import { cleanQuery } from './url-safe';
 
 export const localDate = (date: Date) => moment(date).tz('Asia/Shanghai').format('YYYY-MM-DD HH:mm');
 
@@ -46,7 +47,7 @@ export async function crossTeamCollection(h: Handler, kind: CrossKind) {
     const limit = Math.min(10000, page * take + 1);
 
     const routeName = `${kind}_main`;
-    const publicOnlyHref = h.url(routeName, { domainId: 'system', query: { here: 1 } });
+    const publicOnlyHref = h.url(routeName, { domainId: 'system', query: cleanQuery({ here: 1 }) });
     const allTeamsHref = h.url(routeName, { domainId: 'system' });
 
     if (kind === 'training') {
@@ -80,7 +81,7 @@ export async function crossTeamCollection(h: Handler, kind: CrossKind) {
             };
         });
 
-        const href = (n: number) => h.url(routeName, { query: { ...(q ? { q } : {}), page: n } });
+        const href = (n: number) => h.url(routeName, { query: cleanQuery({ ...(q ? { q } : {}), page: n }) });
         h.response.template = 'sitoj_collection.html';
         h.response.body = {
             page_name: routeName, kind, title: titleMap[kind], q, items,
@@ -95,7 +96,7 @@ export async function crossTeamCollection(h: Handler, kind: CrossKind) {
             ],
             courses: courses
                 .filter((g) => g.id !== 'system')
-                .map((g) => ({ name: g.name, href: h.url(routeName, { domainId: g.id, query: { here: 1 } }) })),
+                .map((g) => ({ name: g.name, href: h.url(routeName, { domainId: g.id, query: cleanQuery({ here: 1 }) }) })),
         };
         return;
     }
@@ -170,12 +171,12 @@ export async function crossTeamCollection(h: Handler, kind: CrossKind) {
     }).sort((a, b) => a.order - b.order);
 
     const href = (n: number) => h.url(routeName, {
-        query: {
+        query: cleanQuery({
             ...(q ? { q } : {}),
             page: n,
             ...(phase ? { phase } : {}),
             ...(rule ? { rule } : {}),
-        },
+        }),
     });
 
     h.response.template = 'sitoj_collection.html';
@@ -195,7 +196,7 @@ export async function crossTeamCollection(h: Handler, kind: CrossKind) {
         ],
         courses: courses
             .filter((g) => g.id !== 'system')
-            .map((g) => ({ name: g.name, href: h.url(routeName, { domainId: g.id, query: { here: 1 } }) })),
+            .map((g) => ({ name: g.name, href: h.url(routeName, { domainId: g.id, query: cleanQuery({ here: 1 }) }) })),
     };
 }
 
@@ -253,7 +254,7 @@ export async function trainingPage(h: Handler) {
         const rows = node.pids.map(pid => {
             const p = pdict[pid];
             const s = psdict[pid];
-            const href = p?.docId && open ? h.url('problem_detail', { pid, query: { plan: tdoc.docId, chapter: node._id } }) : '';
+            const href = p?.docId && open ? h.url('problem_detail', { pid, query: cleanQuery({ plan: tdoc.docId, chapter: node._id }) }) : '';
             const passed = s?.status === STATUS.STATUS_ACCEPTED;
             if (own && !passed && !resume && href) resume = href;
             return {
@@ -268,10 +269,10 @@ export async function trainingPage(h: Handler) {
             missing: node.pids.filter(pid => !pdict[pid]?.docId).length,
             requires: node.requireNids?.filter(id => !nsdict[id]?.isDone).map(id => ndict[id]?.title || id).join('、'),
             assign: h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK) && h.url('homework_create', {
-                query: { sitoj_pids: node.pids.join(','), sitoj_title: (node.title.split('\n')[0] + ' · 作业').slice(0, 96) },
+                query: cleanQuery({ sitoj_pids: node.pids.join(','), sitoj_title: (node.title.split('\n')[0] + ' · 作业').slice(0, 96) }),
             }),
             bridge: mayAssign && h.url('sitoj_training_bridge', {
-                query: { tid: tdoc.docId, chapter: node._id, targetType: 'homework' },
+                query: cleanQuery({ tid: tdoc.docId, chapter: node._id, targetType: 'homework' }),
             }),
         };
     });
@@ -314,7 +315,7 @@ export function eventPage(h: Handler, page: string) {
         const result = canSee && s?.detail?.[pid];
         const last = psdict?.[pid];
         const passed = result?.status === STATUS.STATUS_ACCEPTED;
-        const href = p?.docId ? h.url('problem_detail', { pid, query: teacher && !s?.attend && !ended ? {} : { tid } }) : '';
+        const href = p?.docId ? h.url('problem_detail', { pid, query: cleanQuery(teacher && !s?.attend && !ended ? {} : { tid }) }) : '';
         return {
             label: p?.pid || pid, title: p?.title || '题目缺失或暂无权限', href, passed,
             state: passed ? '已通过' : last ? (canSee ? '未通过' : '已提交') : '未尝试',
@@ -336,13 +337,13 @@ export function eventPage(h: Handler, page: string) {
         score: ContestModel.canShowScoreboard.call(h, t) && url('scoreboard'),
         print: !hw && t.allowPrint && (s?.attend || teacher) && url('print'),
         records: (s?.attend || teacher || ended) && canSee && h.url('record_main', {
-            query: { tid, ...(teacher || scope.open ? {} : { uidOrName: h.user._id }) },
+            query: cleanQuery({ tid, ...(teacher || scope.open ? {} : { uidOrName: h.user._id }) }),
         }),
         staff: !hw && teacher && url('manage'),
         balloons: !hw && teacher && url('balloon'),
         questions: !hw && teacher && url('clarification'),
         roster: !hw && teacher && url('user'),
-        grades: hw && h.user.hasPerm(PERM.PERM_EDIT_DOMAIN) && h.url('sitoj_grade_export', { query: { tid } }),
+        grades: hw && h.user.hasPerm(PERM.PERM_EDIT_DOMAIN) && h.url('sitoj_grade_export', { query: cleanQuery({ tid }) }),
     };
     if (page === 'homework_detail.html' || page === 'contest_detail.html') {
         if (hw && h.request.query.resume === '1' && h.response.body.event.resume && h.response.body.event.canOpenTask) {
@@ -356,7 +357,7 @@ export function eventPage(h: Handler, page: string) {
         const print = page === 'contest_print.html';
         h.response.body.page_name = print ? 'sitoj_print' : 'sitoj_balloon';
         h.response.body.print = print;
-        h.response.body.classic = h.url(print ? 'contest_print' : 'contest_balloon', { tid, query: { classic: 1 } });
+        h.response.body.classic = h.url(print ? 'contest_print' : 'contest_balloon', { tid, query: cleanQuery({ classic: 1 }) });
         h.response.template = 'sitoj_staff.html';
     }
 }

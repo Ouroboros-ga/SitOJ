@@ -6,6 +6,7 @@ import { extractTrainingProblemEntries, type ProblemSummary } from '../../sitoj-
 import { memberships } from './dashboard';
 import { invalidateLibraryTagCache, loadDomainTopicsById } from './library';
 import { describeDifficulty, DIFFICULTY_TIERS, parseDifficultyFilter } from './library-core';
+import { cleanQuery } from './url-safe';
 import {
     canHideImportedForEvent,
     isShareAllowed,
@@ -257,7 +258,7 @@ export async function publishingPage(h: Handler, homework: boolean) {
         difficultyTiers: DIFFICULTY_TIERS,
         createLink: h.user.hasPerm(PERM.PERM_CREATE_PROBLEM) && h.url('problem_create'),
         filesLink: t && h.url(homework ? 'homework_files' : 'contest_manage', { tid: t.docId }),
-        cancelLink: t ? h.url(kind + '_detail', { tid: t.docId }) : h.url(kind + '_main', { query: { manage: 1, here: 1 } }),
+        cancelLink: t ? h.url(kind + '_detail', { tid: t.docId }) : h.url(kind + '_main', { query: cleanQuery({ manage: 1, here: 1 }) }),
     });
     h.response.template = 'sitoj_publish.html';
 }

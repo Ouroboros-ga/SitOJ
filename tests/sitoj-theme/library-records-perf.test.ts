@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { cleanQuery } from '../../src/sitoj-theme/lib/url-safe';
 import {
     aggregateDomainTags,
     describeDifficulty,
@@ -19,6 +22,7 @@ const stub = `
     export class PermissionError extends Error {}
     export class ValidationError extends Error {}
     export const PRIV = { PRIV_USER_PROFILE: 'loggedIn', PRIV_READ_RECORD_CODE: 'staff' };
+    export const STATUS = { STATUS_ACCEPTED: 1 };
     export const PERM = new Proxy({}, { get(_, name) { return name; } });
     export const ContestModel = {
         get: async (_, event) => event,
@@ -31,7 +35,12 @@ const stub = `
             return { project() { return this; }, limit() { return this; }, toArray: async () => [] };
         },
     };
-    export const ProblemModel = { canViewBy: p => !p.hidden };
+    export const ProblemModel = {
+        canViewBy: p => !p.hidden,
+        getMulti() {
+            return { toArray: async () => [{ tag: ['dp', 'greedy'] }, { tag: ['dp'] }] };
+        },
+    };
     export const RecordModel = {};
     export const SettingModel = { langs: { 'cc.cc17': { display: 'C++17' }, 'py.py3': { display: 'Python 3' } } };
     export const moment = () => ({ tz: () => ({ format: () => '2026-12-26 12:00:00' }) });
@@ -43,6 +52,7 @@ const registration = registerHooks({
     },
 });
 const { buildRecordFilterOptions, formatJudgeMessage, recordDetailPage } = await import('../../src/sitoj-theme/lib/records');
+const { libraryPage } = await import('../../src/sitoj-theme/lib/library');
 registration.deregister();
 
 test('parseDifficultyFilter supports intuitive tiers and stays backward-compatible with 0~10', () => {
@@ -270,4 +280,103 @@ test('recordDetailPage normalizes socketUrl leading slash and interpolates testC
     recordDetailPage(h as any);
     assert.equal(h.UiContext.sit.recordDetail.wsUrl, '/d/course/record-detail-conn?rid=65f000000000000000000010');
     assert.equal(h.response.body.sitojRecord.cases[0].message, 'Diff at token 5: EOF');
+});
+
+test('cleanQuery strips undefined/null (and optional empty strings) while preserving falsy primitives', () => {
+    assert.deepEqual(
+        cleanQuery({ page: 0, ok: false, empty: '', missing: undefined, nil: null, topic: 'dp' }),
+        { page: 0, ok: false, empty: '', topic: 'dp' },
+    );
+    assert.deepEqual(
+        cleanQuery({ page: 0, ok: false, empty: '', missing: undefined, nil: null, topic: 'dp' }, { omitEmpty: true }),
+        { page: 0, ok: false, topic: 'dp' },
+    );
+    assert.deepEqual(cleanQuery(undefined), {});
+    assert.deepEqual(cleanQuery(null), {});
+});
+
+test('libraryPage never passes undefined or null query params to HydroOJ 5.1.1 strict h.url()', async () => {
+    // 复刻 HydroOJ 5.1.1 server.ts:140-143 对 kwargs.query[key].toString() 的严格行为
+    const strictHydroUrl = (route: string, kwargs: { pid?: unknown; query?: Record<string, unknown> } = {}) => {
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(kwargs.query || {})) {
+            params.set(k, (v as { toString(): string }).toString());
+        }
+        const qs = params.toString();
+        return `/${route}${kwargs.pid ? `/${kwargs.pid}` : ''}${qs ? `?${qs}` : ''}`;
+    };
+
+    const makeHandler = (query: Record<string, unknown>) => ({
+        domain: { _id: 'system', name: '全校' },
+        user: { _id: 0, own: () => false, hasPerm: () => false },
+        UiContext: { sit: { faculty: false } },
+        request: { query },
+        url: strictHydroUrl,
+        response: {
+            template: 'problem_main.html',
+            body: {
+                pdocs: [{ docId: 1001, pid: 'P1001', title: 'A+B', difficulty: 1, tag: ['dp', 'greedy'], nAccept: 10, nSubmit: 20 }],
+                psdict: {},
+                pcount: 1,
+                page: 2,
+                ppcount: 3,
+                sort: 'pid',
+                qs: '',
+            },
+        },
+    });
+
+    const defaultH = makeHandler({});
+    await libraryPage(defaultH as any);
+    assert.equal(defaultH.response.template, 'sitoj_library.html');
+    assert.ok(!defaultH.response.body.items[0].tags[0].href.includes('undefined'));
+    assert.ok(!defaultH.response.body.quickTopics[0].href.includes('undefined'));
+    assert.ok(!defaultH.response.body.difficultyTiers[0].href.includes('undefined'));
+    assert.ok(!defaultH.response.body.states[0].href.includes('undefined'));
+
+    const filteredH = makeHandler({ topic: 'dp', level: 'intro', state: 'new', page: '2' });
+    await libraryPage(filteredH as any);
+    assert.equal(filteredH.response.body.quickTopics[0].active, true);
+    assert.equal(filteredH.response.body.difficultyTiers[0].active, true);
+    assert.ok(!filteredH.response.body.quickTopics[0].href.includes('topic=dp'));
+    assert.ok(!filteredH.response.body.difficultyTiers[0].href.includes('level=intro'));
+    assert.ok(!filteredH.response.body.reset.includes('undefined'));
+});
+
+test('every url(..., { query }) call across sitoj-theme and sitoj-tools wraps query in cleanQuery()', () => {
+    const roots = ['src/sitoj-theme', 'src/sitoj-tools'];
+    const walk = (dir: string): string[] => {
+        const out: string[] = [];
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const p = join(dir, entry.name);
+            if (entry.isDirectory()) out.push(...walk(p));
+            else if (entry.name.endsWith('.ts')) out.push(p);
+        }
+        return out;
+    };
+    const offenders: string[] = [];
+    for (const root of roots) {
+        for (const file of walk(root)) {
+            const lines = readFileSync(file, 'utf-8').split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+                if (/^\s*(?:\/\/|\*|\/\*)/.test(lines[i])) continue;
+                if (!/\b(?:h|this)\.url\(/.test(lines[i])) continue;
+                const snippet = lines.slice(i, Math.min(i + 6, lines.length)).join(' ');
+                const callEnd = snippet.indexOf(')');
+                // 仅检查当前 url(...) 参数体内含 query: 键的调用，排除内嵌 cleanQuery 的多行块
+                const queryIdx = snippet.indexOf('query');
+                if (queryIdx === -1) continue;
+                if (/\bquery\s*[:,}]/.test(snippet.slice(0, Math.max(callEnd + 1, queryIdx + 30)))) {
+                    if (!/\bquery\s*:\s*cleanQuery\(/.test(snippet) && !/\bconst\s+\w+\s*=\s*cleanQuery\(/.test(lines.slice(Math.max(0, i - 3), i + 1).join(' '))) {
+                        // 排除紧邻下一个属性行中的非本调用 query（如 problem_detail(..., { query: cleanQuery(...) }) 后接其它字段）
+                        const match = snippet.match(/\b(?:h|this)\.url\(([\s\S]*)/);
+                        if (match && /\bquery\s*(?::\s*(?!cleanQuery\()|\s*[,}])/.test(match[1].slice(0, 180))) {
+                            offenders.push(`${file}:${i + 1}`);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert.deepEqual(offenders, [], `Found unwrapped url query calls: ${offenders.join(', ')}`);
 });

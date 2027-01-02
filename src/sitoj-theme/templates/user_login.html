@@ -14,7 +14,7 @@
       <input type="submit" value="登录" name="login_submit" class="expanded primary button">
     {% endif %}
     {% for v in loginMethods|default(handler.loginMethods) %}
-      <a href="{{ url('user_oauth',type=v.id,query={redirect:redirect}) }}" class="expanded button">{{ _(v.text) }}</a>
+      <a href="{{ url('user_oauth',type=v.id,query=({redirect:redirect} if redirect else {})) }}" class="expanded button">{{ _(v.text) }}</a>
     {% endfor %}
     {% if handler.user.hasPriv(PRIV.PRIV_REGISTER_USER) and model.system.get('server.login') %}
       <p class="text-center"><a href="{{ url('user_register') }}">自主注册账号</a></p>

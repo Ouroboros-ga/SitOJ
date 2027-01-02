@@ -4,6 +4,7 @@ import {
     JOIN_METHOD_ALL, JOIN_METHOD_CODE, normalizeDomainCandidate, resolveInviteCodeMatches,
     resolveSafeJoinRole, type DomainCandidate, type RawHydroDomainDoc,
 } from './teams-core';
+import { cleanQuery } from './url-safe';
 
 type DomainModelWithHelpers = typeof DomainModel & {
     getJoinSettings?: (doc: unknown, role?: string) => unknown;
@@ -66,7 +67,7 @@ export async function enhanceHomeDomainPage(h: Handler) {
     const discoverable = filterDiscoverableTeams(allDomains, joinedIds, keyword).map((card) => ({
         ...card,
         enterHref: h.url('homepage', { domainId: card.id }),
-        joinHref: h.url('domain_join', { query: { target: card.id } }),
+        joinHref: h.url('domain_join', { query: cleanQuery({ target: card.id }) }),
     }));
     d.discoverTeams = discoverable;
     d.discoverQuery = keyword;

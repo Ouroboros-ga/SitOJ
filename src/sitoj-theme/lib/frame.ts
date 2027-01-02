@@ -2,6 +2,7 @@ import { Handler, PERM, PRIV } from 'hydrooj';
 import { memberships } from './dashboard';
 import { buildTeacherSwitchList, mapTeacherPathForTeamSwitch, type TeacherTeamCapability } from './teacher-core';
 import { mapPathForDomainSwitch } from './teams-core';
+import { cleanQuery } from './url-safe';
 
 // A personal training list is part of Hydro's default student permissions.
 export function teaches(user: Pick<Handler['user'], 'hasPerm'>) {
@@ -114,7 +115,7 @@ export async function pageFrame(h: Handler, template: string, page: string) {
         site.faculty = items.filter(([, , , , permission]) => !permission || h.user.hasPerm(permission))
             .map(([area, label, route, icon]) => ({
                 label, icon, current: active === area,
-                href: h.url(route, route.endsWith('_main') ? { query: { manage: 1, here: 1 } } : {}),
+                href: h.url(route, route.endsWith('_main') ? { query: cleanQuery({ manage: 1, here: 1 }) } : {}),
             })).filter(a => a.href !== '#');
 
         // 全局快速切换所管理课程团队：校验每个目标团队的真实权限并保留当前教师子页路径
@@ -138,7 +139,7 @@ export async function pageFrame(h: Handler, template: string, page: string) {
             site.subTabs = [
                 { label: '成员列表', href: h.url('domain_user'), current: key === 'domain_user' },
                 { label: '花名册', href: h.url('sitoj_roster_sync'), current: key === 'sitoj_roster_sync' },
-                { label: '分组与角色', href: h.url('sitoj_settings', { query: { tab: 'groups' } }), current: key === 'domain_group' },
+                { label: '分组与角色', href: h.url('sitoj_settings', { query: cleanQuery({ tab: 'groups' }) }), current: key === 'domain_group' },
             ].filter(tab => tab.href !== '#');
         } else if (
             ['domain_dashboard', 'domain_edit', 'domain_role', 'domain_permission', 'domain_join_applications'].includes(key)
@@ -164,23 +165,23 @@ export async function pageFrame(h: Handler, template: string, page: string) {
     const actions: { label: string; href: string }[] = [];
     let parent: { label: string; href: string } | undefined;
     if (key === 'problem_import') {
-        parent = { label: '题目管理', href: h.url('problem_main', { query: { manage: 1, here: 1 } }) };
+        parent = { label: '题目管理', href: h.url('problem_main', { query: cleanQuery({ manage: 1, here: 1 }) }) };
     } else if (p?.docId && key.startsWith('problem_')) {
-        parent = { label: p.title, href: h.url('problem_detail', { pid: p.docId, query: t ? { tid: t.docId } : {} }) };
+        parent = { label: p.title, href: h.url('problem_detail', { pid: p.docId, query: cleanQuery(t ? { tid: t.docId } : {}) }) };
     } else if (t?.docId && /^(training|contest|homework)/.test(key)) {
         parent = { label: t.title, href: h.url(key.split('_')[0] + '_detail', { tid: t.docId }) };
     } else if (key.startsWith('problem_') && key !== 'problem_main') {
         parent = { label: '题库', href: h.url('problem_main') };
     } else if (key === 'record_detail' || key === 'sitoj_record') {
         const r = h.response.body?.rdoc;
-        parent = { label: '提交记录', href: h.url('record_main', { query: t ? { tid: t.docId } : {} }) };
+        parent = { label: '提交记录', href: h.url('record_main', { query: cleanQuery(t ? { tid: t.docId } : {}) }) };
         site.sourceName = t ? (t.rule === 'homework' ? '作业' : '比赛') + ' · ' + t.title
             : String(r?.contest) === '0'.repeat(24) ? '试运行'
                 : r?.contest ? '任务提交' : h.domain._id === 'system' ? '公开练习' : '团队练习';
     } else if (key === 'record_main' && h.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
-        actions.push({ label: '我的提交', href: h.url('record_main', { query: {
+        actions.push({ label: '我的提交', href: h.url('record_main', { query: cleanQuery({
             uidOrName: h.user._id, ...(t ? { tid: t.docId } : {}), ...(h.response.body.filterPid ? { pid: h.response.body.filterPid } : {}),
-        } }) });
+        }) }) });
     } else if (key === 'problem_main') {
         if (h.user.hasPerm(PERM.PERM_CREATE_PROBLEM)) actions.push({ label: '新建题目', href: h.url('problem_create') });
         if (active === 'problem' && h.user.hasPerm(PERM.PERM_CREATE_PROBLEM)) {

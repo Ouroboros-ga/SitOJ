@@ -6,6 +6,7 @@ import {
     resolveProblemStatement, rewriteProblemFileLinks, type SampleCase,
 } from './workspace-core';
 import { describeDifficulty } from './library-core';
+import { cleanQuery } from './url-safe';
 
 export interface EditorContext {
     pid: number;
@@ -117,15 +118,15 @@ export function buildEditorContext(h: Handler, samples: SampleCase[] = []): Edit
         history: tdoc && mode === 'correction' && ContestModel.canShowScoreboard.call(h, tdoc)
             && ContestModel.canShowSelfRecord.call(h, tdoc)
             ? h.url('record_main', {
-                query: {
+                query: cleanQuery({
                     pid,
                     tid: tdoc.docId,
                     ...(scopeFor(h, tdoc).open || canReviewCode(h, tdoc) ? {} : { uidOrName: h.user._id }),
-                },
+                }),
             }) : '',
-        post: h.url('problem_submit', { pid, query }),
-        mine: canSee ? h.url('record_main', { query: { ...query, pid, uidOrName: h.user._id } }) : '',
-        peers: canShare ? h.url('record_main', { query: { ...query, pid } }) : '',
+        post: h.url('problem_submit', { pid, query: cleanQuery(query) }),
+        mine: canSee ? h.url('record_main', { query: cleanQuery({ ...query, pid, uidOrName: h.user._id }) }) : '',
+        peers: canShare ? h.url('record_main', { query: cleanQuery({ ...query, pid }) }) : '',
         samples,
         wsBase: '/d/' + encodeURIComponent(h.domain._id) + '/record-detail-conn',
     };
@@ -174,7 +175,7 @@ export function problemPage(h: Handler): boolean {
     const buildAdditionalFileUrl = (filename: string) => h.url('problem_file_download', {
         pid,
         filename,
-        query: { type: 'additional_file', ...(tdoc ? { tid: tdoc.docId } : {}) },
+        query: cleanQuery({ type: 'additional_file', ...(tdoc ? { tid: tdoc.docId } : {}) }),
     });
     const renderedStatement = rewriteProblemFileLinks(resolved.markdown, buildAdditionalFileUrl);
     const additionalFiles = Array.isArray(pdoc.additional_file)
@@ -221,10 +222,10 @@ export function problemPage(h: Handler): boolean {
         primaryActions.push({
             label: '提交记录',
             href: h.url('record_main', {
-                query: {
+                query: cleanQuery({
                     pid,
                     ...(tdoc ? { tid: tdoc.docId } : {}),
-                },
+                }),
             }),
         });
     }
@@ -236,17 +237,17 @@ export function problemPage(h: Handler): boolean {
     if (!tdoc && h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK)) {
         menuActions.push({
             label: '加入作业',
-            href: h.url('homework_create', { query: { sitoj_pids: pid } }),
+            href: h.url('homework_create', { query: cleanQuery({ sitoj_pids: pid }) }),
         });
     }
     if (signed && h.user.hasPerm(PERM.PERM_SUBMIT_PROBLEM)) {
         menuActions.push({
             label: '独立提交页',
-            href: h.url('problem_submit', { pid, query: mode === 'contest' && tdoc ? { tid: tdoc.docId } : {} }),
+            href: h.url('problem_submit', { pid, query: cleanQuery(mode === 'contest' && tdoc ? { tid: tdoc.docId } : {}) }),
         });
     }
 
-    const classicQuery = { ...h.request.query, classic: 1 };
+    const classicQuery = cleanQuery({ ...h.request.query, classic: 1 });
     const classicHref = h.url('problem_detail', { pid, query: classicQuery });
     menuActions.push({ label: '原版界面', href: classicHref });
 
@@ -258,7 +259,7 @@ export function problemPage(h: Handler): boolean {
     const tags = showTags
         ? (pdoc.tag as string[]).map((text) => ({
             text,
-            href: h.url('problem_main', { query: { topic: text } }),
+            href: h.url('problem_main', { query: cleanQuery({ topic: text }) }),
         }))
         : [];
 
@@ -266,7 +267,7 @@ export function problemPage(h: Handler): boolean {
         ? resolved.langs.map((id) => ({
             id,
             active: id === resolved.lang,
-            href: h.url('problem_detail', { pid, query: { ...h.request.query, lang: id } }),
+            href: h.url('problem_detail', { pid, query: cleanQuery({ ...h.request.query, lang: id }) }),
         }))
         : [];
 
@@ -309,8 +310,8 @@ export function problemPage(h: Handler): boolean {
         primaryActions,
         menuActions,
         hasEditor: !!editorData,
-        loginHref: h.url('user_login', { query: { redirect: h.url('problem_detail', { pid, query: h.request.query }) } }),
-        submitHref: h.url('problem_submit', { pid, query: mode === 'contest' && tdoc ? { tid: tdoc.docId } : {} }),
+        loginHref: h.url('user_login', { query: cleanQuery({ redirect: h.url('problem_detail', { pid, query: cleanQuery(h.request.query) }) }) }),
+        submitHref: h.url('problem_submit', { pid, query: cleanQuery(mode === 'contest' && tdoc ? { tid: tdoc.docId } : {}) }),
         contestLockedHint,
         canSeeMine: !!editorData?.mine,
         canSeePeers: !!editorData?.peers,

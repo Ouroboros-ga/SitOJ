@@ -2,6 +2,7 @@ import { DomainModel, Handler, PERM, PRIV, UserModel, type Context } from 'hydro
 import { deleteDomainGroup, syncDomainJoinGroup, withDomainGroupLock } from './group-lock';
 import { validateMemberInlineUpdate } from './teacher-core';
 import { isUserBannedInDomain } from './teams-core';
+import { cleanQuery } from './url-safe';
 
 interface Member {
     _id: number;
@@ -53,7 +54,7 @@ export async function memberPage(h: Handler) {
         page_name: 'domain_user',
         inlineUpdateUrl: h.url('sitoj_member_inline'),
         rosterSyncUrl: h.url('sitoj_roster_sync'),
-        groupsManageUrl: h.url('sitoj_settings', { query: { tab: 'groups' } }),
+        groupsManageUrl: h.url('sitoj_settings', { query: cleanQuery({ tab: 'groups' }) }),
         settingsUrl: h.url('sitoj_settings'),
     };
     h.response.template = 'sitoj_members.html';

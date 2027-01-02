@@ -1,4 +1,5 @@
 import { ContestModel, Handler, PERM, PRIV, STATUS, TrainingModel, moment } from 'hydrooj';
+import { cleanQuery } from './url-safe';
 
 type ListKind = 'homework' | 'contest' | 'training';
 const titles = { homework: '作业', contest: '比赛', training: '题单' };
@@ -22,7 +23,7 @@ export async function collection(h: Handler, kind: ListKind) {
         ...(manage && { manage: 1 }),
         ...(inSystemPublicOnly ? { here: 1 } : {}),
     };
-    const link = (n: number) => h.url(kind + '_main', { query: { ...query, page: n } });
+    const link = (n: number) => h.url(kind + '_main', { query: cleanQuery({ ...query, page: n }) });
     const statuses = tsdict || Object.fromEntries((await ContestModel.getMultiStatus(h.domain._id, {
         uid: h.user._id, docId: { $in: tdocs.map((t: { docId: unknown }) => t.docId) },
     }).project({ docId: 1, detail: 1, score: 1, penaltyScore: 1, journal: { $slice: 1 } })
@@ -67,7 +68,7 @@ export async function collection(h: Handler, kind: ListKind) {
     const scopeTabs = inSystemPublicOnly
         ? [
             { label: '全部已加入团队', href: h.url(kind + '_main', { domainId: 'system' }), active: false },
-            { label: '仅全校公共', href: h.url(kind + '_main', { domainId: 'system', query: { here: 1 } }), active: true },
+            { label: '仅全校公共', href: h.url(kind + '_main', { domainId: 'system', query: cleanQuery({ here: 1 }) }), active: true },
         ]
         : null;
     h.response.template = 'sitoj_collection.html';
@@ -76,11 +77,11 @@ export async function collection(h: Handler, kind: ListKind) {
         scopeTabs,
         allTeamsHref: !manage && h.user.hasPriv(PRIV.PRIV_USER_PROFILE) && h.domain._id !== 'system'
             ? h.url(kind + '_main', { domainId: 'system' }) : '',
-        reset: h.url(kind + '_main', { query: { ...(inSystemPublicOnly ? { here: 1 } : {}), ...(manage && { manage: 1 }) } }),
+        reset: h.url(kind + '_main', { query: cleanQuery({ ...(inSystemPublicOnly ? { here: 1 } : {}), ...(manage && { manage: 1 }) }) }),
         rules: kind === 'contest' ? Object.keys(ContestModel.RULES).filter(k => !ContestModel.RULES[k].hidden)
             .map(key => ({ key, name: h.translate(ContestModel.RULES[key].TEXT) })) : [],
         create: h.user.hasPerm(permission) && h.url(kind + '_create'),
         previous: page > 1 ? link(page - 1) : '', next: page < tpcount ? link(page + 1) : '',
-        original: h.url(kind + '_main', { query: { ...query, page, classic: 1 } }),
+        original: h.url(kind + '_main', { query: cleanQuery({ ...query, page, classic: 1 }) }),
     };
 }

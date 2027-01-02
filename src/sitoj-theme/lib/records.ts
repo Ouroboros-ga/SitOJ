@@ -3,6 +3,7 @@ import { scopeFor, canSeeEventCode, canReviewCode } from './sharing';
 import { pending, verdict, verdicts } from './verdict';
 import { beginnerDiagnosis, formatMemoryKb, formatTimeMs, normalizeWsBase, parseCompileErrorLines } from './workspace-core';
 import { highlightCode } from './code-highlight';
+import { cleanQuery } from './url-safe';
 
 export interface EventFilterSource {
     docId: unknown;
@@ -171,12 +172,12 @@ export async function recordsPage(h: Handler) {
         ...(filterPid ? { pid: String(filterPid) } : {}),
         ...(all ? { all: '1' } : {}), ...(allDomain ? { allDomain: '1' } : {}),
     };
-    const href = (p: number) => h.url('record_main', { query: {
+    const href = (p: number) => h.url('record_main', { query: cleanQuery({
         ...params, page: p, ...(filterLang ? { lang: filterLang } : {}),
         ...(typeof filterStatus === 'number' ? { status: filterStatus } : {}),
-    } });
+    }) });
     const canSeeAll = !t || ContestModel.canShowRecord.call(h, t, true);
-    const reset = h.url('record_main', { query: t ? { tid: t.docId, ...(canSeeAll ? {} : { uidOrName: uid }) } : {} });
+    const reset = h.url('record_main', { query: cleanQuery(t ? { tid: t.docId, ...(canSeeAll ? {} : { uidOrName: uid }) } : {}) });
     const source = mixed ? '全部来源' : t ? course + ' · ' + t.title : publicPractice ? '公开练习' : '团队练习 · ' + h.domain.name;
     h.UiContext.sit.log = { allowed, source, mixed };
     h.UiContext.socketUrl = 'd/' + encodeURIComponent(id) + '/record-conn?' + new URLSearchParams(params).toString();
@@ -293,17 +294,17 @@ export function recordDetailPage(h: Handler) {
     const canCancel = isPending && h.user.hasPerm(PERM.PERM_REJUDGE);
 
     const problemHref = pdoc?.docId
-        ? h.url('problem_detail', { pid: pdoc.docId, query: tdoc ? { tid: tdoc.docId } : {} })
+        ? h.url('problem_detail', { pid: pdoc.docId, query: cleanQuery(tdoc ? { tid: tdoc.docId } : {}) })
         : '';
     const userHref = udoc?._id ? h.url('user_detail', { uid: udoc._id }) : '';
     const recordsHref = h.url('record_main', {
-        query: {
+        query: cleanQuery({
             ...(pdoc?.docId ? { pid: pdoc.docId } : {}),
             ...(tdoc ? { tid: tdoc.docId } : {}),
-        },
+        }),
     });
-    const classicHref = h.url('record_detail', { rid, query: { classic: 1 } });
-    const downloadHref = canDownload ? h.url('record_detail', { rid, query: { download: 'true' } }) : '';
+    const classicHref = h.url('record_detail', { rid, query: cleanQuery({ classic: 1 }) });
+    const downloadHref = canDownload ? h.url('record_detail', { rid, query: cleanQuery({ download: 'true' }) }) : '';
     const rawSocket = h.UiContext.socketUrl || ('/d/' + encodeURIComponent(h.domain._id) + '/record-detail-conn?rid=' + encodeURIComponent(rid));
     const wsBase = normalizeWsBase(rawSocket);
     const wsUrl = `${wsBase}?rid=${encodeURIComponent(rid)}`;

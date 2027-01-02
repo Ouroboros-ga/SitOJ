@@ -13,6 +13,16 @@ import {
     UserModel,
 } from 'hydrooj';
 import type { Context } from 'hydrooj';
+
+/** 过滤 undefined/null 查询键，避免 HydroOJ 5.1.1 server.ts 调用 .toString() 崩溃。 */
+function cleanQuery(query: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(query)) {
+        if (value === undefined || value === null) continue;
+        out[key] = value;
+    }
+    return out;
+}
 import {
     aggregateCourseGrades,
     detectMixedScoringRules,
@@ -139,7 +149,7 @@ class RosterSyncHandler extends Handler {
             csv: '',
             defaultPassword: '',
             canCreateSystemUser: this.user.hasPriv(PRIV.PRIV_EDIT_SYSTEM),
-            templateUrl: this.url('sitoj_roster_sync', { query: { template: 1 } }),
+            templateUrl: this.url('sitoj_roster_sync', { query: cleanQuery({ template: 1 }) }),
             plan: null as RosterSyncPlan | null,
             result: null as RosterExecutionResult | null,
             errorMessage: '',
@@ -185,7 +195,7 @@ class RosterSyncHandler extends Handler {
             csv: result ? '' : csv,
             defaultPassword: result ? '' : defaultPassword,
             canCreateSystemUser,
-            templateUrl: this.url('sitoj_roster_sync', { query: { template: 1 } }),
+            templateUrl: this.url('sitoj_roster_sync', { query: cleanQuery({ template: 1 }) }),
             plan: result ? null : plan,
             result,
             errorMessage,
@@ -415,7 +425,7 @@ class GradeExportHandler extends Handler {
                         score: row[j + 4], completed: c.entries.get(result.userIds[i])?.completed || 0,
                         total: c.total, href: typeof row[j + 4] === 'number' && this.user.hasPerm(PERM.PERM_VIEW_RECORD)
                             && (result.userIds[i] === this.user._id || this.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO))
-                            ? this.url('record_main', { query: { uidOrName: result.userIds[i], tid: c.id } }) : '',
+                            ? this.url('record_main', { query: cleanQuery({ uidOrName: result.userIds[i], tid: c.id }) }) : '',
                     })),
                 }));
                 this.response.template = 'sitoj_grade_export.html';

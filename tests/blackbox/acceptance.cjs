@@ -5,7 +5,7 @@ const { api, request, visit, event } = require('./hydro.cjs');
 test('A · 私有团队的访客免邮件注册，学号可忽略大小写登录，重号时不选择任何账号', async () => {
     const { UserModel: users, DomainModel: teams } = api;
     const body = { uname: 'maple', studentId: 'Ab.2027', realName: '林同学', password: 'local-only', verifyPassword: 'local-only' };
-    const { session } = await visit('/register/sitoj', { uid: 0, body });
+    const { session } = await visit('/sitoj/register', { uid: 0, body });
     const user = await users.getByEmail('system', 'ab.2027@sitoj.local');
     assert.equal(user.uname, 'maple');
     assert.equal(session.uid, user._id);
@@ -25,7 +25,7 @@ test('A · 私有团队的访客免邮件注册，学号可忽略大小写登录
 
 test('A · 存量用户名占用学号时保留草稿，启用验证码时 GET 和 POST 均转原生注册', async () => {
     const body = { uname: 'student', studentId: 'Teacher', password: 'local-only', verifyPassword: 'local-only' };
-    const register = body => visit('/register/sitoj', { uid: 0, body });
+    const register = body => visit('/sitoj/register', { uid: 0, body });
     const { response } = await register(body);
     assert.equal(response.body.errorField, 'studentId');
     assert.equal(response.body.formValues.uname, 'student');

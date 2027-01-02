@@ -4,6 +4,7 @@ import {
 } from 'hydrooj';
 import { calendar, dateKey, dayStart, rank, summarize, type Attempt, type RankEntry } from './practice';
 import { pending } from './verdict';
+import { cleanQuery } from './url-safe';
 import {
     BoundedAsyncCache, buildLeaderboardCacheKey, computeActivityWindowStart, tallyLeaderboardRows,
     type ProblemActivityRow,
@@ -107,7 +108,7 @@ export async function activity(h: Handler, groups: Groups, now: number) {
                         : group.id === 'system' ? '公开练习' : group.name + ' · 练习',
                     href: date !== focus ? '' : h.url(visible ? 'problem_detail' : 'record_main', {
                         domainId: group.id, ...(visible ? { pid } : {}),
-                        query: { ...(event ? { tid: event } : {}), ...(!visible ? { pid, uidOrName: h.user._id } : {}) },
+                        query: cleanQuery({ ...(event ? { tid: event } : {}), ...(!visible ? { pid, uidOrName: h.user._id } : {}) }),
                     }),
                 });
             }
@@ -200,7 +201,7 @@ export async function leaderboard(h: Handler, groups: Groups, now: number, compa
     const page = compact ? 1 : Math.max(1, Math.min(Math.ceil(sorted.length / size), Math.floor(Number(q.p)) || 1));
     const slice = sorted.slice((page - 1) * size, page * size);
     const users = await UserModel.getList(domainId, slice.map((r) => r.uid));
-    const url = (params: Record<string, unknown>) => h.url('ranking', { query: { team: domainId, period, metric, ...params } });
+    const url = (params: Record<string, unknown>) => h.url('ranking', { query: cleanQuery({ team: domainId, period, metric, ...params }) });
     return {
         metric, period, me, domainId, url: url({}), previous: page > 1 ? url({ p: page - 1 }) : '',
         next: sorted.length > size * page ? url({ p: page + 1 }) : '',
@@ -208,7 +209,7 @@ export async function leaderboard(h: Handler, groups: Groups, now: number, compa
         rows: slice.map((r) => ({
             ...r, name: users[r.uid]?.uname || String(r.uid),
             href: r.uid === h.user._id || target.user.hasPerm(PERM.PERM_VIEW_RECORD)
-                ? h.url('record_main', { domainId, query: { uidOrName: r.uid } }) : '',
+                ? h.url('record_main', { domainId, query: cleanQuery({ uidOrName: r.uid }) }) : '',
         })),
     };
 }
@@ -291,7 +292,7 @@ export async function tasks(h: Handler, groups: Groups, now: number) {
                 const late = homework && deadline.getTime() <= now;
                 const when = upcoming ? event.beginAt : late ? event.endAt : deadline;
                 const resume = homework && status?.attend && status.startAt && ContestModel.isOngoing(event, status)
-                    ? h.url('homework_detail', { domainId, tid: event.docId, query: { resume: 1 } }) : '';
+                    ? h.url('homework_detail', { domainId, tid: event.docId, query: cleanQuery({ resume: 1 }) }) : '';
                 domainItems.push({
                     title: event.title, kind: homework ? '作业' : '比赛', group,
                     href: h.url(homework ? 'homework_detail' : 'contest_detail', { domainId, tid: event.docId }),
@@ -309,7 +310,7 @@ export async function tasks(h: Handler, groups: Groups, now: number) {
                 if (total && done >= total) continue;
                 domainItems.push({
                     title: plan.title, kind: '题单', group, done, total, time: '进行中', sort: Infinity,
-                    resume: h.url('training_detail', { domainId, tid: status.docId, query: { resume: 1 } }),
+                    resume: h.url('training_detail', { domainId, tid: status.docId, query: cleanQuery({ resume: 1 }) }),
                     href: h.url('training_detail', { domainId, tid: status.docId }),
                 });
             }

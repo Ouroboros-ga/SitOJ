@@ -4,6 +4,7 @@ import {
     exportCells, hasFrozenProjection, liveStatuses, projectBoard, scoreText, secondaryTemplate, validJuryReply, weightedScore,
 } from './secondary-core';
 import { verdict } from './verdict';
+import { cleanQuery } from './url-safe';
 
 export function guardEventForms(ctx: Context) {
     installBoardProtection(ctx);
@@ -175,7 +176,7 @@ function scoreboard(h: Handler, d = h.response.body) {
         label: ['csv', 'html', 'ghost'].includes(id) ? id.toUpperCase() : h.translate(String(name)),
         href: h.url(hw ? 'homework_scoreboard_view' : 'contest_scoreboard_view', {
             tid: tdoc.docId, view: id,
-            ...(d.boardRealtime && ['csv', 'html'].includes(id) ? { query: { realtime: 1 } } : {}),
+            ...(d.boardRealtime && ['csv', 'html'].includes(id) ? { query: cleanQuery({ realtime: 1 }) } : {}),
         }),
     }));
     d.board = {

@@ -3,6 +3,7 @@ import {
 } from 'hydrooj';
 import type { Context } from 'hydrooj';
 import { codeScope, readSharing, safeSource, type Sharing } from './practice';
+import { cleanQuery } from './url-safe';
 
 type EventDoc = NonNullable<Awaited<ReturnType<typeof ContestModel.get>>>;
 type RecordDoc = NonNullable<Awaited<ReturnType<typeof RecordModel.get>>>;
@@ -42,7 +43,7 @@ export class SharingHandler extends Handler {
             contest: fields.contest === 'after',
         });
         await DomainModel.edit(this.domain._id, { sitojSharing } as Parameters<typeof DomainModel.edit>[1]);
-        this.response.redirect = this.url('sitoj_sharing', { query: { saved: 1 } });
+        this.response.redirect = this.url('sitoj_sharing', { query: cleanQuery({ saved: 1 }) });
     }
 }
 

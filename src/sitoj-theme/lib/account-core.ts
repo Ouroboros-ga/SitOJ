@@ -3,6 +3,7 @@
  */
 
 export const STUDENT_ID_RE = /^[A-Za-z0-9_.-]{1,32}$/;
+export const QUICK_REGISTER_ROUTE_PATH = '/sitoj/register';
 const USERNAME_RE = /^(?:.{3,31}|[\u4E00-\u9FA5]{2})$/;
 const EMAIL_RE = /^[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
 

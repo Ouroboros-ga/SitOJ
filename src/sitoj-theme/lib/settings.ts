@@ -4,6 +4,7 @@ import {
 import { deleteDomainGroup, syncDomainJoinGroup, withDomainGroupLock } from './group-lock';
 import { readSharing } from './practice';
 import { policyOf } from './sharing';
+import { cleanQuery } from './url-safe';
 import {
     buildRoleSummaries, filterSafeJoinRoleIds, filterValidGroupMemberUids, formatLocalDateTimeInput,
     normalizeSettingsTab, ROLE_CATALOG, validateGroupCreationInput, validateGroupName, validateTeamBasicSettings,
@@ -216,14 +217,14 @@ export class TeamSettingsHandler extends Handler {
             roleSummaries,
             isSystemDomain: domainId === 'system',
             tabLinks: {
-                basic: this.url('sitoj_settings', { query: { tab: 'basic' } }),
-                sharing: this.url('sitoj_settings', { query: { tab: 'sharing' } }),
-                groups: this.url('sitoj_settings', { query: { tab: 'groups' } }),
+                basic: this.url('sitoj_settings', { query: cleanQuery({ tab: 'basic' }) }),
+                sharing: this.url('sitoj_settings', { query: cleanQuery({ tab: 'sharing' }) }),
+                groups: this.url('sitoj_settings', { query: cleanQuery({ tab: 'groups' }) }),
             },
             classicLinks: {
-                dashboard: this.url('domain_dashboard', { query: { classic: 1 } }),
-                roles: this.url('domain_role', { query: { classic: 1 } }),
-                permissions: this.url('domain_permission', { query: { classic: 1 } }),
+                dashboard: this.url('domain_dashboard', { query: cleanQuery({ classic: 1 }) }),
+                roles: this.url('domain_role', { query: cleanQuery({ classic: 1 }) }),
+                permissions: this.url('domain_permission', { query: cleanQuery({ classic: 1 }) }),
             },
         };
     }
@@ -247,7 +248,7 @@ export class TeamSettingsHandler extends Handler {
                 contest: body.contest === 'after',
             });
             await DomainModel.edit(domainId, { sitojSharing } as Parameters<typeof DomainModel.edit>[1]);
-            this.response.redirect = this.url('sitoj_settings', { query: { tab: 'sharing', saved: 'sharing' } });
+            this.response.redirect = this.url('sitoj_settings', { query: cleanQuery({ tab: 'sharing', saved: 'sharing' }) });
             return;
         }
 
@@ -294,7 +295,7 @@ export class TeamSettingsHandler extends Handler {
                 share: validated.data.share,
                 _join: validated.data._join,
             } as Parameters<typeof DomainModel.edit>[1]);
-            this.response.redirect = this.url('sitoj_settings', { query: { tab: 'basic', saved: 'basic' } });
+            this.response.redirect = this.url('sitoj_settings', { query: cleanQuery({ tab: 'basic', saved: 'basic' }) });
             return;
         }
 
@@ -328,7 +329,7 @@ export class TeamSettingsHandler extends Handler {
                 });
                 return;
             }
-            this.response.redirect = this.url('sitoj_settings', { query: { tab: 'groups', saved: 'group_created' } });
+            this.response.redirect = this.url('sitoj_settings', { query: cleanQuery({ tab: 'groups', saved: 'group_created' }) });
             return;
         }
 
@@ -357,7 +358,7 @@ export class TeamSettingsHandler extends Handler {
                 await this.loadSettingsView('groups', { error: outcome.error });
                 return;
             }
-            this.response.redirect = this.url('sitoj_settings', { query: { tab: 'groups', saved: 'group_renamed' } });
+            this.response.redirect = this.url('sitoj_settings', { query: cleanQuery({ tab: 'groups', saved: 'group_renamed' }) });
             return;
         }
 
@@ -377,7 +378,7 @@ export class TeamSettingsHandler extends Handler {
                 await this.loadSettingsView('groups', { error: outcome.error });
                 return;
             }
-            this.response.redirect = this.url('sitoj_settings', { query: { tab: 'groups', saved: 'group_deleted' } });
+            this.response.redirect = this.url('sitoj_settings', { query: cleanQuery({ tab: 'groups', saved: 'group_deleted' }) });
             return;
         }
 
@@ -406,7 +407,7 @@ export class TeamSettingsHandler extends Handler {
                 return;
             }
             this.response.redirect = this.url('sitoj_settings', {
-                query: { tab: 'groups', saved: outcome.emptied ? 'group_emptied' : 'group_members' },
+                query: cleanQuery({ tab: 'groups', saved: outcome.emptied ? 'group_emptied' : 'group_members' }),
             });
             return;
         }

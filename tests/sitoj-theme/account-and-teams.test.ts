@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
     buildCaseInsensitiveExactRegex,
@@ -6,6 +8,7 @@ import {
     canUseQuickRegister,
     isEmailVerificationEnabled,
     mapCreateUserError,
+    QUICK_REGISTER_ROUTE_PATH,
     resolveLoginIdentifier,
     validateQuickRegisterInput,
     type LoginLookupStore,
@@ -292,4 +295,64 @@ test('canUseQuickRegister, mapCreateUserError, and case-insensitive studentId re
     assert.equal(sidRe.test('S2026.01'), true);
     assert.equal(sidRe.test('S2026X01'), false);
     assert.equal(sidRe.test('S2026.010'), false);
+});
+
+test('quick register route and all plugin routes avoid HydroOJ 5.1.1 parameterized route shadowing', () => {
+    assert.equal(QUICK_REGISTER_ROUTE_PATH, '/sitoj/register');
+    assert.doesNotMatch(QUICK_REGISTER_ROUTE_PATH, /^\/register\/[^/]+$/);
+
+    const hydroParameterizedPatterns = [
+        { pattern: '/register/:code', re: /^\/register\/[^/]+$/ },
+        { pattern: '/lostpass/:code', re: /^\/lostpass\/[^/]+$/ },
+        { pattern: '/user/:uid', re: /^\/user\/[^/]+$/ },
+        { pattern: '/account/:uid', re: /^\/account\/[^/]+$/ },
+        { pattern: '/p/:pid', re: /^\/p\/[^/]+$/ },
+        { pattern: '/contest/:tid', re: /^\/contest\/[^/]+$/ },
+        { pattern: '/homework/:tid', re: /^\/homework\/[^/]+$/ },
+        { pattern: '/training/:tid', re: /^\/training\/[^/]+$/ },
+        { pattern: '/record/:rid', re: /^\/record\/[^/]+$/ },
+        { pattern: '/discuss/:did', re: /^\/discuss\/[^/]+$/ },
+        { pattern: '/language/:lang', re: /^\/language\/[^/]+$/ },
+        { pattern: '/set_theme/:theme', re: /^\/set_theme\/[^/]+$/ },
+        { pattern: '/home/changeMail/:code', re: /^\/home\/changeMail\/[^/]+$/ },
+        { pattern: '/home/settings/:category', re: /^\/home\/settings\/[^/]+$/ },
+    ];
+
+    const roots = ['src/sitoj-theme', 'src/sitoj-tools'];
+    const walk = (dir: string): string[] => {
+        const out: string[] = [];
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const p = join(dir, entry.name);
+            if (entry.isDirectory()) out.push(...walk(p));
+            else if (entry.name.endsWith('.ts')) out.push(p);
+        }
+        return out;
+    };
+
+    const routePaths: Array<{ file: string; name: string; routePath: string }> = [];
+    for (const root of roots) {
+        for (const file of walk(root)) {
+            const src = readFileSync(file, 'utf-8');
+            for (const m of src.matchAll(/ctx\.Route\(\s*'([^']+)'\s*,\s*(?:'([^']+)'|QUICK_REGISTER_ROUTE_PATH)/g)) {
+                routePaths.push({
+                    file,
+                    name: m[1],
+                    routePath: m[2] || QUICK_REGISTER_ROUTE_PATH,
+                });
+            }
+        }
+    }
+
+    assert.ok(routePaths.length >= 14, `Expected at least 14 plugin routes, got ${routePaths.length}`);
+    assert.ok(routePaths.some((r) => r.name === 'sitoj_register' && r.routePath === '/sitoj/register'));
+
+    const conflicts: string[] = [];
+    for (const r of routePaths) {
+        for (const h of hydroParameterizedPatterns) {
+            if (h.re.test(r.routePath)) {
+                conflicts.push(`${r.name} (${r.routePath}) shadowed by ${h.pattern} in ${r.file}`);
+            }
+        }
+    }
+    assert.deepEqual(conflicts, [], conflicts.join('; '));
 });

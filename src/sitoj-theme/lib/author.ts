@@ -6,6 +6,7 @@ import { type Context, Handler, OplogModel, PERM, PRIV, ProblemModel, SettingMod
 import { comparisons, configYaml, readLimits, splitSample } from './author-core';
 import { assertFileVersions, canStartAuthor, caseIssue, configStamp, type DataFile, exactFilename, inspectArchive, updateSnapshot, validateNames, zipLimits } from './author-data';
 import { scopeFor } from './sharing';
+import { cleanQuery } from './url-safe';
 
 export class StatementPreviewHandler extends Handler {
     async post() {
@@ -308,8 +309,8 @@ export async function authoringPage(h: Handler) {
         page_name: p ? 'sitoj_problem_edit' : 'sitoj_problem_create', bodyText: sample.content, sample, limits, comparisons,
         canSubmit: !!langs.length && h.user.hasPerm(PERM.PERM_SUBMIT_PROBLEM),
         langs, initialLang: langs.find(l => l.id === h.user.codeLang)?.id || langs[0]?.id,
-        configLink: p && h.url('problem_config', { pid: p.docId, query: { classic: 1 } }),
-        advanced: h.url(p ? 'problem_edit' : 'problem_create', { ...(p ? { pid: p.docId } : {}), query: { classic: 1 } }),
+        configLink: p && h.url('problem_config', { pid: p.docId, query: cleanQuery({ classic: 1 }) }),
+        advanced: h.url(p ? 'problem_edit' : 'problem_create', { ...(p ? { pid: p.docId } : {}), query: cleanQuery({ classic: 1 }) }),
     });
     h.response.template = 'sitoj_author.html';
 }

@@ -2,6 +2,7 @@ import { PERM, ProblemModel, STATUS, type Handler } from 'hydrooj';
 import {
     aggregateDomainTags, describeDifficulty, DIFFICULTY_TIERS, DomainTagCache, type TopicStat,
 } from './library-core';
+import { cleanQuery } from './url-safe';
 
 const tagCache = new DomainTagCache(300_000, 64);
 
@@ -38,7 +39,7 @@ export async function libraryPage(h: Handler) {
         .replace(/(?:^|\s)category:([^\s]+)/, (_, tag) => { query.topic ||= tag; return ''; }).trim();
     query.keyword ||= extra;
     const url = (patch: Record<string, unknown>) => h.url('problem_main', {
-        query: { ...(manage ? { manage: 1 } : {}), ...patch },
+        query: cleanQuery({ ...(manage ? { manage: 1 } : {}), ...patch }, { omitEmpty: true }),
     });
     const clean = Object.fromEntries(Object.entries(query).filter(([, v]) => !!v));
 
@@ -80,7 +81,7 @@ export async function libraryPage(h: Handler) {
             href: h.url('problem_detail', { pid }), edit: canEdit && h.url('problem_edit', { pid }),
             files: canEdit && h.url('problem_files', { pid }),
             assign: manage && h.user.hasPerm(PERM.PERM_CREATE_HOMEWORK) &&
-                h.url('homework_create', { query: { sitoj_pids: p.docId } }),
+                h.url('homework_create', { query: cleanQuery({ sitoj_pids: p.docId }) }),
         };
     });
 
