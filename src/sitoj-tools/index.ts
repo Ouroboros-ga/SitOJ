@@ -578,6 +578,11 @@ class TeamWizardHandler extends Handler {
     }
 }
 
+type BridgeEntry = Omit<TrainingProblemEntry, 'reference'> & {
+    checked: boolean;
+    reference?: { domainId: string };
+};
+
 class TrainingBridgeHandler extends Handler {
     async prepare({ domainId }: { domainId: string }) {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
@@ -631,16 +636,16 @@ class TrainingBridgeHandler extends Handler {
         return items;
     }
 
-    private groupEntriesByChapter(entries: Array<TrainingProblemEntry & { checked: boolean }>) {
+    private groupEntriesByChapter(entries: BridgeEntry[]) {
         const groups: Array<{
             chapterTitle: string;
             index: number;
-            entries: Array<TrainingProblemEntry & { checked: boolean }>;
+            entries: BridgeEntry[];
         }> = [];
         const byTitle = new Map<string, {
             chapterTitle: string;
             index: number;
-            entries: Array<TrainingProblemEntry & { checked: boolean }>;
+            entries: BridgeEntry[];
         }>();
         for (const entry of entries) {
             let group = byTitle.get(entry.chapterTitle);
@@ -677,7 +682,7 @@ class TrainingBridgeHandler extends Handler {
             if (matched) selected = matched;
         }
 
-        let problemEntries: Array<TrainingProblemEntry & { checked: boolean }> = [];
+        let problemEntries: BridgeEntry[] = [];
         if (selected) {
             const pids = TrainingModel.getPids(selected.raw.dag || [])
                 .map((x: any) => (typeof x === 'number' ? x : Number.parseInt(String(x), 10)))
@@ -690,6 +695,8 @@ class TrainingBridgeHandler extends Handler {
             const checkedSet = checkedDocIds ? new Set(checkedDocIds) : null;
             problemEntries = extractTrainingProblemEntries(selected.raw.dag || [], summaryMap).map((entry) => ({
                 ...entry,
+                // 表单只展示来源团队，原题号可能在该团队不可见。
+                reference: entry.reference ? { domainId: entry.reference.domainId } : undefined,
                 checked: checkedSet ? checkedSet.has(entry.docId) : true,
             }));
         }
@@ -923,21 +930,26 @@ class TrainingBridgeHandler extends Handler {
                 return;
             }
 
-            let existingTargetProblems: ProblemSummary[] = [];
+            const existingTargetProblems: ProblemSummary[] = [];
+            const visibleTargetIds = new Set<number>();
             if (!sameDomain) {
+                const fields = ['docId', 'pid', 'title', 'hidden', 'owner', 'maintainer', 'reference'] as const;
                 const originDomainIds = Array.from(new Set(
                     selectedProblems.map((p) => p.reference?.domainId ?? domainId),
                 ));
                 const refDocs = await ProblemModel.getMulti(data.targetDomainId, {
                     'reference.domainId': { $in: originDomainIds },
-                } as any, ['docId', 'pid', 'title', 'hidden', 'reference']).toArray();
+                } as any, [...fields]).toArray();
                 const directOriginIds = selectedProblems
                     .filter((p) => (p.reference?.domainId ?? domainId).toLowerCase() === data.targetDomainId.toLowerCase())
                     .map((p) => p.reference?.pid ?? p.docId);
                 const directDocs = directOriginIds.length > 0
-                    ? Object.values(await ProblemModel.getList(data.targetDomainId, directOriginIds, true, false))
+                    ? Object.values(await ProblemModel.getList(data.targetDomainId, directOriginIds, true, false, [...fields], true))
                     : [];
-                existingTargetProblems = [...refDocs, ...directDocs].map((doc) => this.toProblemSummary(doc));
+                for (const doc of [...refDocs, ...directDocs]) {
+                    existingTargetProblems.push(this.toProblemSummary(doc));
+                    if (ProblemModel.canViewBy(doc, targetUser)) visibleTargetIds.add(doc.docId);
+                }
             }
 
             const actions = planProblemTransfer({
@@ -948,6 +960,12 @@ class TrainingBridgeHandler extends Handler {
                 hideProblems: data.hideProblems,
                 hideImportedOnly: data.hideScope === 'imported_only',
             });
+
+            // 匹配后再校验整批，避免把不可见引用当成新题或提前写入其他题目。
+            if (actions.some((act) => act.action === 'reuse_existing_copy' && !visibleTargetIds.has(act.targetDocId))) {
+                renderError('无权查看目标团队中待复用的题目，请重新选题。');
+                return;
+            }
 
             // 预检查所有需要跨团队引用的源团队 share 策略，失败则提前中止，避免部分复制。
             const originDomainCache = new Map<string, any>();
